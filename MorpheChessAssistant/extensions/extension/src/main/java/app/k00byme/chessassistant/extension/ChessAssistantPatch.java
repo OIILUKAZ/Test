@@ -22,6 +22,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -470,7 +471,7 @@ public final class ChessAssistantPatch {
         private final BoardDrawing drawing;
         private final boolean botGame;
         private final TextView autoButton;
-        private View appearanceMenuEntry;
+        private TextView moreButton;
         private final Random autoSelector = new Random();
         private final Random autoTiming = new Random();
         private final Runnable poller = new Runnable() {
@@ -586,6 +587,38 @@ public final class ChessAssistantPatch {
             panelParams.topMargin = margin;
             panelParams.rightMargin = margin;
             addView(panel, panelParams);
+
+            // Dedicated, reliable entry point: the appearance controls live in this
+            // overlay's own More menu, not behind a fragile Chess.com label lookup.
+            moreButton = new TextView(activity);
+            moreButton.setText("Mais ⋮");
+            moreButton.setTextColor(0xFFFFFFFF);
+            moreButton.setTextSize(12);
+            moreButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            moreButton.setGravity(Gravity.CENTER);
+            moreButton.setPadding(dp(activity, 12), dp(activity, 7), dp(activity, 12), dp(activity, 7));
+            GradientDrawable moreBackground = new GradientDrawable();
+            moreBackground.setColor(0xE820242B);
+            moreBackground.setCornerRadius(dp(activity, 10));
+            moreBackground.setStroke(dp(activity, 1), 0x665B6472);
+            moreButton.setBackground(moreBackground);
+            moreButton.setElevation(dp(activity, 7));
+            moreButton.setClickable(true);
+            moreButton.setFocusable(true);
+            FrameLayout.LayoutParams moreParams = new FrameLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+            moreParams.topMargin = margin + dp(activity, 48);
+            moreParams.rightMargin = margin;
+            addView(moreButton, moreParams);
+            moreButton.setOnClickListener(view -> {
+                PopupMenu menu = new PopupMenu(activity, moreButton);
+                menu.getMenu().add("Aparência das setas e feedback");
+                menu.setOnMenuItemClickListener(item -> {
+                    BoardAppearanceSettings.show(activity, drawing::invalidate);
+                    return true;
+                });
+                menu.show();
+            });
 
             if (botGame) {
                 autoButton = new TextView(activity);
@@ -770,11 +803,6 @@ public final class ChessAssistantPatch {
             }
             Activity activity = activityRef.get();
             if (closed || activity == null || activity.isFinishing()) return;
-
-            appearanceMenuEntry = BoardAppearanceSettings.syncMenuEntry(
-                    activity, this, appearanceMenuEntry,
-                    () -> BoardAppearanceSettings.show(activity, drawing::invalidate)
-            );
 
             View content = activity.findViewById(android.R.id.content);
             View found = findBoard(content);
