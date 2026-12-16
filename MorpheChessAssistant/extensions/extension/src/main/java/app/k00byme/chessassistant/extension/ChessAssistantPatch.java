@@ -508,6 +508,7 @@ public final class ChessAssistantPatch {
         private String nativeFeedbackClass = "";
         private String nativeFeedbackFrom = "";
         private String nativeFeedbackTo = "";
+        private String suggestedFeedbackClass = "best";
         private boolean nativeFeedbackIsOfficial;
         private boolean externalOverlay;
         private boolean companionReceiverRegistered;
@@ -717,6 +718,7 @@ public final class ChessAssistantPatch {
             update.putExtra("feedback", nativeFeedbackClass == null ? "" : nativeFeedbackClass);
             update.putExtra("feedback_from", nativeFeedbackFrom == null ? "" : nativeFeedbackFrom);
             update.putExtra("feedback_to", nativeFeedbackTo == null ? "" : nativeFeedbackTo);
+            update.putExtra("suggested_feedback", suggestedFeedbackClass);
 
             // The companion draws the same visual layer while recording. Share only
             // appearance values; game input and recording state remain separate.
@@ -905,6 +907,28 @@ public final class ChessAssistantPatch {
                     && bestWin - coachWinPct(coachScoreCp(before[1], pending.moverWhite)) >= 15.0) return "great";
             return cls;
         }
+        /**
+         * Deterministic Stockfish-based class for the currently suggested best move.
+         * Chess.com's native played-move feedback remains authoritative when available.
+         */
+        private static String classifySuggestedMove(String fen, EngineResult result) {
+            if (result == null || result.error != null || result.candidates == null
+                    || result.candidates.length == 0) return "best";
+            CandidateMove best = result.candidates[0];
+            if (best == null || !isUciMove(best.move)) return "best";
+            if (best.mate != 0 && best.scoreForMover() > 500.0) return "forced";
+
+            double bestScore = best.scoreForMover();
+            if (bestScore >= -0.35 && isLikelyMaterialSacrifice(fen, best.move)) {
+                return "brilliant";
+            }
+            if (result.candidates.length > 1 && result.candidates[1] != null) {
+                double gap = bestScore - result.candidates[1].scoreForMover();
+                if (bestScore >= -0.50 && gap >= 0.80) return "great";
+            }
+            return "best";
+        }
+
         private static double coachScoreCp(CandidateMove line, boolean white) {
             if (line.mate != 0) {
                 int mate = white ? line.mate : -line.mate;
@@ -937,7 +961,9 @@ public final class ChessAssistantPatch {
                 nativeFeedbackIsOfficial = false;
                 drawing.setNativeFeedback("", "", "");
             }
-            drawing.setEngine(candidates, evaluation, mate, boardView != null && isBoardFlipped(boardView));
+            suggestedFeedbackClass = "best";
+            drawing.setEngine(candidates, evaluation, mate,
+                    boardView != null && isBoardFlipped(boardView), suggestedFeedbackClass);
         }
 
         private void requestAnalysis(final String fen) {
@@ -1024,6 +1050,7 @@ public final class ChessAssistantPatch {
                     ? result.candidates[0].move : result.bestMove;
             evaluation = result.evaluation;
             mate = result.mate;
+            suggestedFeedbackClass = classifySuggestedMove(fen, result);
             candidates = result.candidates == null || result.candidates.length == 0
                     ? new CandidateMove[0] : new CandidateMove[]{result.candidates[0]};
             specialMove = "";
@@ -1041,7 +1068,8 @@ public final class ChessAssistantPatch {
                     + "\nAvaliação: " + evalText
                     + "\n" + mode;
             setStatus(analysisSummary);
-            drawing.setEngine(candidates, evaluation, mate, isBoardFlipped(boardView));
+            drawing.setEngine(candidates, evaluation, mate, isBoardFlipped(boardView),
+                    suggestedFeedbackClass);
             publishCompanionState(boardView);
 
             // AUTO uses the confirmed single best line, never an alternate candidate.
@@ -2973,13 +3001,15 @@ public final class ChessAssistantPatch {
             invalidate();
         }
 
-        void setEngine(CandidateMove[] moves, double eval, int mateIn, boolean isFlipped) {
+        void setEngine(CandidateMove[] moves, double eval, int mateIn, boolean isFlipped,
+                       String suggestedClassification) {
             candidates = moves == null ? new CandidateMove[0] : moves;
             evaluation = eval;
             mate = mateIn;
             flipped = isFlipped;
             if (candidates.length > 0 && isUciMove(candidates[0].move)) {
-                predictedCoachClassification = "best";
+                predictedCoachClassification = CoachIcons.normalize(suggestedClassification);
+                if (predictedCoachClassification.isEmpty()) predictedCoachClassification = "best";
                 predictedCoachFromSquare = candidates[0].move.substring(0, 2);
                 predictedCoachSquare = candidates[0].move.substring(2, 4);
                 predictedCoachDrawable = CoachIcons.load(getContext(), "best");
