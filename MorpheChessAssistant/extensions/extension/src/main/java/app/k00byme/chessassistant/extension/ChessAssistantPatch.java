@@ -272,7 +272,7 @@ public final class ChessAssistantPatch {
             if (!isFen(positionFen)) positionFen = readFen(overlay.boardView);
             if (!isFen(positionFen)) positionFen = overlay.activeFen;
             if (!isFen(positionFen)) return;
-            overlay.showNativeFeedback(classification, origin, destination, positionFen);
+            overlay.showNativeFeedback(classification, origin, destination, positionFen, true);
         } catch (Throwable ignored) {
             // Native Coach feedback is observational and never interrupts the game.
         }
@@ -470,6 +470,7 @@ public final class ChessAssistantPatch {
         private final BoardDrawing drawing;
         private final boolean botGame;
         private final TextView autoButton;
+        private View appearanceMenuEntry;
         private final Random autoSelector = new Random();
         private final Random autoTiming = new Random();
         private final Runnable poller = new Runnable() {
@@ -507,6 +508,7 @@ public final class ChessAssistantPatch {
         private String nativeFeedbackClass = "";
         private String nativeFeedbackFrom = "";
         private String nativeFeedbackTo = "";
+        private boolean nativeFeedbackIsOfficial;
         private boolean externalOverlay;
         private boolean companionReceiverRegistered;
         private long externalHeartbeatAt;
@@ -649,8 +651,11 @@ public final class ChessAssistantPatch {
         }
 
         private void showNativeFeedback(String classification, String originSquare,
-                                        String destinationSquare, String positionFen) {
+                                        String destinationSquare, String positionFen,
+                                        boolean authoritative) {
             final String coachClass = CoachIcons.normalize(classification);
+            if (nativeFeedbackIsOfficial && !authoritative) return;
+            nativeFeedbackIsOfficial = authoritative;
             if (coachClass.isEmpty() || !isAlgebraicSquare(destinationSquare)) return;
             MAIN.post(() -> {
                 if (closed || !isAttachedToWindow()) return;
@@ -747,6 +752,11 @@ public final class ChessAssistantPatch {
             Activity activity = activityRef.get();
             if (closed || activity == null || activity.isFinishing()) return;
 
+            appearanceMenuEntry = BoardAppearanceSettings.syncMenuEntry(
+                    activity, this, appearanceMenuEntry,
+                    () -> BoardAppearanceSettings.show(activity, drawing::invalidate)
+            );
+
             View content = activity.findViewById(android.R.id.content);
             View found = findBoard(content);
             if (found == null) {
@@ -767,6 +777,9 @@ public final class ChessAssistantPatch {
                 return;
             }
             boardView = found;
+            Boolean resolvedPlayerColor = readPlayerColor(activity, found);
+            drawing.setPlayerColor(resolvedPlayerColor != null
+                    ? resolvedPlayerColor : !isBoardFlipped(found));
 
             String fen = readFen(found);
             if (!isFen(fen)) {
@@ -833,7 +846,8 @@ public final class ChessAssistantPatch {
                 String classification = classifyPlayedMove(pending, after);
                 if (!classification.isEmpty()) {
                     pending.lastDepth = depth;
-                    showNativeFeedback(classification, pending.from, pending.to, pending.fenAfter);
+                    showNativeFeedback(classification, pending.from, pending.to,
+                            pending.fenAfter, false);
                 }
             }
             if (completed) pendingCoachMove = null;
@@ -903,6 +917,7 @@ public final class ChessAssistantPatch {
                 nativeFeedbackClass = "";
                 nativeFeedbackFrom = "";
                 nativeFeedbackTo = "";
+                nativeFeedbackIsOfficial = false;
                 drawing.setNativeFeedback("", "", "");
             }
             drawing.setEngine(candidates, evaluation, mate, boardView != null && isBoardFlipped(boardView));
@@ -2903,6 +2918,7 @@ public final class ChessAssistantPatch {
         private double evaluation = 0.0;
         private int mate = 0;
         private boolean flipped;
+        private boolean playerIsWhite = true;
         private String specialMove = "";
         private String nativeFeedbackClassification = "";
         private String nativeFeedbackFromSquare = "";
@@ -2927,6 +2943,11 @@ public final class ChessAssistantPatch {
 
         void setBoard(View value) {
             if (board != value) board = value;
+            invalidate();
+        }
+
+        void setPlayerColor(boolean white) {
+            playerIsWhite = white;
             invalidate();
         }
 
@@ -3015,53 +3036,58 @@ public final class ChessAssistantPatch {
                     left - barGap, top + size * (1.0f - normalized),
                     dp(getContext(), 2), dp(getContext(), 2), paint);
 
-            if (candidates.length > 0) {
-                drawCandidate(canvas, candidates[0], 0, left, top, square, false);
+            BoardAppearanceSettings.Settings appearance = BoardAppearanceSettings.load(getContext());
+            if (appearance.showArrows && candidates.length > 0) {
+                drawCandidate(canvas, candidates[0], 0, left, top, square, false, appearance);
             }
-            drawPredictedCoachMarker(canvas, left, top, square);
-            drawNativeFeedbackMarker(canvas, left, top, square);
+            drawPredictedCoachMarker(canvas, left, top, square, appearance);
+            drawNativeFeedbackMarker(canvas, left, top, square, appearance);
         }
 
-        private void drawPredictedCoachMarker(Canvas canvas, float left, float top, float square) {
+        private void drawPredictedCoachMarker(Canvas canvas, float left, float top, float square,
+                                              BoardAppearanceSettings.Settings appearance) {
             drawCoachMarker(canvas, left, top, square, predictedCoachClassification,
-                    predictedCoachFromSquare, predictedCoachSquare, predictedCoachDrawable);
+                    predictedCoachSquare, predictedCoachDrawable, appearance);
         }
+
         private void drawPredictedReplyCoachMarker(Canvas canvas, float left, float top, float square) {
+            BoardAppearanceSettings.Settings appearance = BoardAppearanceSettings.load(getContext());
             drawCoachMarker(canvas, left, top, square, predictedReplyCoachClassification,
-                    predictedReplyCoachFromSquare, predictedReplyCoachSquare,
-                    predictedReplyCoachDrawable);
+                    predictedReplyCoachSquare, predictedReplyCoachDrawable, appearance);
         }
-        private void drawNativeFeedbackMarker(Canvas canvas, float left, float top, float square) {
+
+        private void drawNativeFeedbackMarker(Canvas canvas, float left, float top, float square,
+                                              BoardAppearanceSettings.Settings appearance) {
             drawCoachMarker(canvas, left, top, square, nativeFeedbackClassification,
-                    nativeFeedbackFromSquare, nativeFeedbackSquare, nativeFeedbackDrawable);
+                    nativeFeedbackSquare, nativeFeedbackDrawable, appearance);
         }
+
         private void drawCoachMarker(Canvas canvas, float left, float top, float square,
-                                     String classification, String fromSquare,
-                                     String destinationSquare, Drawable drawable) {
-            CoachIcons.Definition definition = CoachIcons.definition(classification);
-            if (drawable == null || definition == null || !isAlgebraicSquare(destinationSquare)) return;
+                                     String classification, String destinationSquare,
+                                     Drawable drawable, BoardAppearanceSettings.Settings appearance) {
+            if (!isAlgebraicSquare(destinationSquare)) return;
             int toFile = destinationSquare.charAt(0) - 'a';
             int toRank = destinationSquare.charAt(1) - '1';
             int toColumn = flipped ? 7 - toFile : toFile;
             int toRow = flipped ? toRank : 7 - toRank;
-            if (definition.tintSquares && isAlgebraicSquare(fromSquare)) {
-                int fromFile = fromSquare.charAt(0) - 'a';
-                int fromRank = fromSquare.charAt(1) - '1';
-                int fromColumn = flipped ? 7 - fromFile : fromFile;
-                int fromRow = flipped ? fromRank : 7 - fromRank;
-                coachTintPaint.setStyle(Paint.Style.FILL);
-                coachTintPaint.setColor(definition.color);
-                coachTintPaint.setAlpha(128);
-                canvas.drawRect(left + fromColumn * square, top + fromRow * square,
-                        left + (fromColumn + 1) * square, top + (fromRow + 1) * square, coachTintPaint);
-                canvas.drawRect(left + toColumn * square, top + toRow * square,
-                        left + (toColumn + 1) * square, top + (toRow + 1) * square, coachTintPaint);
-            }
-            float badgeSize = square * 0.36f;
             float cellLeft = left + toColumn * square;
             float cellTop = top + toRow * square;
-            float badgeLeft = cellLeft + square * (toColumn == 7 ? 0.96f : 1.115f) - badgeSize;
-            float badgeTop = cellTop + square * (toRow == 0 ? 0.02f : -0.13f);
+
+            // Destination highlight is independent of the feedback icon.
+            if (appearance.showDestination) {
+                coachTintPaint.setStyle(Paint.Style.FILL);
+                coachTintPaint.setColor(appearance.destinationColor);
+                coachTintPaint.setAlpha(110);
+                canvas.drawRect(cellLeft, cellTop, cellLeft + square, cellTop + square,
+                        coachTintPaint);
+            }
+
+            CoachIcons.Definition definition = CoachIcons.definition(classification);
+            if (!appearance.showFeedbackIcons || drawable == null || definition == null) return;
+
+            float badgeSize = square * 0.34f;
+            float badgeLeft = cellLeft + square - badgeSize * 0.98f;
+            float badgeTop = cellTop + square * 0.02f;
             coachBadgePaint.setStyle(Paint.Style.FILL);
             coachBadgePaint.setColor(definition.color);
             canvas.drawCircle(badgeLeft + badgeSize / 2.0f, badgeTop + badgeSize / 2.0f,
@@ -3071,8 +3097,9 @@ public final class ChessAssistantPatch {
             drawable.draw(canvas);
         }
 
-private void drawCandidate(Canvas canvas, CandidateMove candidate, int index,
-                                   float left, float top, float square, boolean special) {
+        private void drawCandidate(Canvas canvas, CandidateMove candidate, int index,
+                                    float left, float top, float square, boolean special,
+                                    BoardAppearanceSettings.Settings appearance) {
             String move = candidate.move;
             if (!isUciMove(move)) return;
 
@@ -3091,49 +3118,13 @@ private void drawCandidate(Canvas canvas, CandidateMove candidate, int index,
             float endX = left + (toColumn + 0.5f) * square;
             float endY = top + (toRow + 0.5f) * square;
 
-            int color;
-            if (special) {
-                color = 0xFFBD75FF;
-            } else if (index == 0) {
-                color = 0xFF2F73D8;
-            } else {
-                color = 0xFFFFA12B;
-            }
-
-            float dx = endX - startX;
-            float dy = endY - startY;
-            float length = (float) Math.hypot(dx, dy);
-            if (length < 1.0f) return;
-
-            float ux = dx / length;
-            float uy = dy / length;
-            float nx = -uy;
-            float ny = ux;
-
-            float shaftWidth = square * 0.28f;
-            float headWidth = square * 0.70f;
-            float headLength = Math.min(square * 0.72f, length * 0.38f);
-            float baseX = endX - ux * headLength;
-            float baseY = endY - uy * headLength;
-            float shaftHalf = shaftWidth / 2.0f;
-            float headHalf = headWidth / 2.0f;
-
-            Path arrow = new Path();
-            arrow.moveTo(startX + nx * shaftHalf, startY + ny * shaftHalf);
-            arrow.lineTo(baseX + nx * shaftHalf, baseY + ny * shaftHalf);
-            arrow.lineTo(baseX + nx * headHalf, baseY + ny * headHalf);
-            arrow.lineTo(endX, endY);
-            arrow.lineTo(baseX - nx * headHalf, baseY - ny * headHalf);
-            arrow.lineTo(baseX - nx * shaftHalf, baseY - ny * shaftHalf);
-            arrow.lineTo(startX - nx * shaftHalf, startY - ny * shaftHalf);
-            arrow.close();
-
-            paint.setColor(color);
-            paint.setAlpha(215);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawPath(arrow, paint);
-            paint.setAlpha(255);
+            int color = special ? 0xFFBD75FF
+                    : (candidate.whiteToMove == playerIsWhite
+                    ? appearance.playerArrowColor : appearance.opponentArrowColor);
+            BoardAppearanceSettings.drawArrow(canvas, paint, startX, startY, endX, endY,
+                    square, color, appearance);
         }
+
 
     }
 
