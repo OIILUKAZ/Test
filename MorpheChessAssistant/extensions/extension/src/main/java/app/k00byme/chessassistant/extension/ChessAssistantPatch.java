@@ -524,7 +524,8 @@ public final class ChessAssistantPatch {
                     drawing.setVisibility(externalOverlay ? View.GONE : View.VISIBLE);
                     panel.setVisibility(externalOverlay ? View.GONE : View.VISIBLE);
                     if (externalOverlay && autoButton != null) autoButton.setVisibility(View.GONE);
-                    else if (autoButton != null && boardView != null) positionAutoButton(boardView);
+                    else if (!externalOverlay && autoButton != null && boardView != null) positionAutoButton(boardView);
+                    if (moreButton != null) moreButton.setVisibility(externalOverlay ? View.GONE : View.VISIBLE);
                 } else if (COMPANION_AUTO_ACTION.equals(intent.getAction()) && botGame) {
                     autoEnabled = intent.getBooleanExtra("enabled", false);
                     updateAutoButton();
