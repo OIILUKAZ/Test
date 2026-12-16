@@ -433,6 +433,10 @@ public final class ChessAssistantPatch {
     public static void install(Activity activity) {
         if (activity == null) return;
         String activityName = activity.getClass().getName();
+        if ("com.chess.features.more.themes.settings.ThemeSettingsActivity".equals(activityName)) {
+            MAIN.postDelayed(() -> BoardAppearanceSettings.installMenu(activity), 350L);
+            return;
+        }
         boolean supported = "com.chess.features.versusbots.game.BotGameActivityV2".equals(activityName)
                 || "com.chess.features.analysis.standalonev2.StandaloneAnalysisActivityV2".equals(activityName)
                 || "com.chess.realchess.ui.game.RealGameActivity".equals(activityName);
