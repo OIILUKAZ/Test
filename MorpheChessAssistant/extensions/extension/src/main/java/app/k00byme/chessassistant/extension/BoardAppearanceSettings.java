@@ -22,6 +22,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -471,7 +472,10 @@ final class BoardAppearanceSettings {
                 dp(activity, 52), dp(activity, 34));
         row.addView(custom, customParams);
         custom.setOnClickListener(v -> askCustomColor(activity, action));
-        parent.addView(row);
+        HorizontalScrollView swatchScroll = new HorizontalScrollView(activity);
+        swatchScroll.setHorizontalScrollBarEnabled(false);
+        swatchScroll.addView(row);
+        parent.addView(swatchScroll);
     }
 
     private static void askCustomColor(Activity activity, ColorAction action) {
@@ -639,6 +643,11 @@ final class BoardAppearanceSettings {
             if (settings.showArrows) {
                 drawArrow(canvas, paint, startX, startY, endX, endY, square,
                         settings.playerArrowColor, settings);
+                // Separate opponent example so both color controls are previewed.
+                drawArrow(canvas, paint,
+                        left + 7.5f * square, top + 1.5f * square,
+                        left + 7.5f * square, top + 3.5f * square,
+                        square, settings.opponentArrowColor, settings);
             }
             if (settings.showFeedbackIcons && badge != null) {
                 float badgeSize = square * 0.34f;
