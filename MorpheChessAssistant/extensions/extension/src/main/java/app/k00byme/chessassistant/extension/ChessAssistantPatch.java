@@ -1330,7 +1330,7 @@ public final class ChessAssistantPatch {
         private void setStatus(String value) {
             if (closed) return;
             MAIN.post(() -> {
-                if (!closed && isAttachedToWindow()) panel.setText(value + "\\n⚙ Aparência");
+                if (!closed && isAttachedToWindow()) panel.setText(value + "\n⚙ Aparência");
             });
         }
     }
