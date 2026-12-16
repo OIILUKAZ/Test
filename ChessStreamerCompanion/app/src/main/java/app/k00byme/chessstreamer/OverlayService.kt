@@ -117,6 +117,7 @@ class OverlayService : Service() {
                     feedback = intent.getStringExtra("feedback") ?: "",
                     feedbackFrom = intent.getStringExtra("feedback_from") ?: "",
                     feedbackTo = intent.getStringExtra("feedback_to") ?: "",
+                    suggestedFeedback = intent.getStringExtra("suggested_feedback") ?: "best",
                     playerIsWhite = playerIsWhite,
                     showArrows = intent.getBooleanExtra("appearance_show_arrows", true),
                     showDestination = intent.getBooleanExtra("appearance_show_destination", true),
@@ -453,7 +454,7 @@ class OverlayService : Service() {
         val flipped: Boolean, val evaluation: Double, val mate: Int,
         val candidates: List<MoveCandidate>, val specialMove: String,
         val feedback: String, val feedbackFrom: String, val feedbackTo: String,
-        val playerIsWhite: Boolean, val showArrows: Boolean,
+        val suggestedFeedback: String, val playerIsWhite: Boolean, val showArrows: Boolean,
         val showDestination: Boolean, val showFeedbackIcons: Boolean,
         val playerArrowColor: Int, val opponentArrowColor: Int,
         val destinationColor: Int, val arrowWidthPercent: Int,
@@ -503,7 +504,7 @@ class OverlayService : Service() {
                         destination, s.destinationColor)
                 }
                 if (s.showFeedbackIcons && !feedbackAlreadyMarksBestSquare) {
-                    drawCoachBadge(canvas, left, top, square, s.flipped, "best", destination)
+                    drawCoachBadge(canvas, left, top, square, s.flipped, s.suggestedFeedback, destination)
                 }
                 if (s.showArrows) {
                     val arrowColor = if (best.whiteToMove == s.playerIsWhite)
