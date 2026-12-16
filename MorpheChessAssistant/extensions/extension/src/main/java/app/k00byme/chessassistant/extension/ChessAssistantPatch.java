@@ -654,10 +654,12 @@ public final class ChessAssistantPatch {
                                         String destinationSquare, String positionFen,
                                         boolean authoritative) {
             final String coachClass = CoachIcons.normalize(classification);
-            if (nativeFeedbackIsOfficial && !authoritative) return;
-            nativeFeedbackIsOfficial = authoritative;
             if (coachClass.isEmpty() || !isAlgebraicSquare(destinationSquare)) return;
             MAIN.post(() -> {
+                // Native Chess.com classifications win over the Stockfish fallback.
+                // Unknown native values are ignored before they can suppress a valid fallback.
+                if (nativeFeedbackIsOfficial && !authoritative) return;
+                nativeFeedbackIsOfficial = authoritative;
                 if (closed || !isAttachedToWindow()) return;
                 String liveFen = readFen(boardView);
                 if (positionFen == null || (!positionFen.equals(activeFen)
