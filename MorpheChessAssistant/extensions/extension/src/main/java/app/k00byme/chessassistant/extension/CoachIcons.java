@@ -62,6 +62,20 @@ final class CoachIcons {
         if (value.startsWith("move_classification_")) {
             value = value.substring("move_classification_".length());
         }
+
+        // Also accept the Chess.com annotation glyphs used by move lists.
+        if ("!!".equals(value) || "💎".equals(value)) value = "brilliant";
+        else if ("!".equals(value)) value = "great";
+        else if ("⭐".equals(value) || "★".equals(value) || "🌟".equals(value)) value = "best";
+        else if ("👍".equals(value)) value = "excellent";
+        else if ("✓".equals(value) || "✔".equals(value)) value = "good";
+        else if ("📖".equals(value)) value = "book";
+        else if ("?!".equals(value)) value = "inaccuracy";
+        else if ("?".equals(value)) value = "mistake";
+        else if ("❌".equals(value) || "x".equals(value)) value = "miss";
+        else if ("??".equals(value)) value = "blunder";
+        else if ("➡".equals(value) || "→".equals(value)) value = "forced";
+
         if ("great_find".equals(value)) value = "great";
         return DEFINITIONS.containsKey(value) ? value : "";
     }
