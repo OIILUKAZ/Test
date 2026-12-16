@@ -549,10 +549,8 @@ final class BoardAppearanceSettings {
         float uy = dy / length;
         float nx = -uy;
         float ny = ux;
-        float shaftWidth = Math.max(dp(paint.getTextLocale() == null
-                ? null : null, 1), square * settings.widthPercent / 100.0f);
         // Use a scale-independent visual minimum; Android canvas coordinates are pixels.
-        shaftWidth = Math.max(2.0f, shaftWidth);
+        float shaftWidth = Math.max(2.0f, square * settings.widthPercent / 100.0f);
         float headWidth = square * (settings.arrowStyle == STYLE_SHARP ? 0.82f : 0.68f);
         float headLength = Math.min(square * (settings.arrowStyle == STYLE_SHARP ? 0.90f : 0.72f),
                 length * 0.42f);
