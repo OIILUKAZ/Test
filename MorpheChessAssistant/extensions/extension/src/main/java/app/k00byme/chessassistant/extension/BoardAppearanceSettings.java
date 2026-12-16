@@ -3,6 +3,10 @@ package app.k00byme.chessassistant.extension;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.os.Handler;
+import android.os.Looper;
+import android.graphics.Rect;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
@@ -127,6 +131,40 @@ final class BoardAppearanceSettings {
      * row when that customization menu is present. A positioned overlay row is used
      * only when the host menu is not backed by a vertical LinearLayout.
      */
+    private static final String THEME_MENU_TAG = "chess_assistant_theme_menu_entry";
+    private static final Handler THEME_MENU_HANDLER = new Handler(Looper.getMainLooper());
+
+    static void installMenu(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        View content = activity.findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+        ViewGroup root = (ViewGroup) content;
+        if (root.findViewWithTag(THEME_MENU_TAG) != null) return;
+
+        FrameLayout overlay = new FrameLayout(activity);
+        overlay.setTag(THEME_MENU_TAG);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        root.addView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final View[] entry = new View[1];
+        Runnable sync = new Runnable() {
+            @Override public void run() {
+                if (activity.isFinishing()
+                        || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) {
+                    THEME_MENU_HANDLER.removeCallbacks(this);
+                    detach(overlay);
+                    return;
+                }
+                entry[0] = syncMenuEntry(activity, overlay, entry[0],
+                        () -> show(activity, null));
+                THEME_MENU_HANDLER.postDelayed(this, 350L);
+            }
+        };
+        THEME_MENU_HANDLER.postDelayed(sync, 300L);
+    }
+
     static View syncMenuEntry(Activity activity, FrameLayout overlay, View existing,
                               Runnable onClick) {
         if (activity == null || overlay == null || activity.isFinishing()) return existing;
@@ -139,7 +177,26 @@ final class BoardAppearanceSettings {
         }
         View anchor = decor == null ? null : findPieceSoundsAnchor(decor, overlay);
         if (anchor == null || !anchor.isShown() || anchor.getWidth() <= 0) {
-            if (existing != null) existing.setVisibility(View.GONE);
+            Rect semanticBounds = decor == null ? null : findPieceSoundsAccessibilityBounds(decor);
+            if (semanticBounds == null || semanticBounds.isEmpty()) {
+                if (existing != null) existing.setVisibility(View.GONE);
+                return existing;
+            }
+            if (existing == null || existing.getParent() != overlay) {
+                detach(existing);
+                existing = createMenuEntry(activity, decor, onClick);
+                overlay.addView(existing);
+            }
+            int[] overlayLocation = new int[2];
+            overlay.getLocationOnScreen(overlayLocation);
+            int width = Math.max(dp(activity, 180), semanticBounds.width());
+            int height = Math.max(dp(activity, 44), semanticBounds.height());
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height);
+            params.leftMargin = Math.max(0, semanticBounds.left - overlayLocation[0]);
+            params.topMargin = Math.max(0, semanticBounds.bottom - overlayLocation[1]);
+            existing.setLayoutParams(params);
+            existing.setVisibility(View.VISIBLE);
+            existing.bringToFront();
             return existing;
         }
 
@@ -256,6 +313,63 @@ final class BoardAppearanceSettings {
         }
     }
 
+    private static Rect findPieceSoundsAccessibilityBounds(View decor) {
+        AccessibilityNodeInfo root = null;
+        try {
+            root = decor.createAccessibilityNodeInfo();
+            return findPieceSoundsAccessibilityNode(root);
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (root != null) root.recycle();
+        }
+    }
+
+    private static Rect findPieceSoundsAccessibilityNode(AccessibilityNodeInfo node) {
+        if (node == null) return null;
+        try {
+            StringBuilder text = new StringBuilder();
+            CharSequence label = node.getText();
+            CharSequence description = node.getContentDescription();
+            if (label != null) text.append(label).append(' ');
+            if (description != null) text.append(description).append(' ');
+            if (android.os.Build.VERSION.SDK_INT >= 18) {
+                String viewId = node.getViewIdResourceName();
+                if (viewId != null) text.append(viewId);
+            }
+            if (matchesPieceSoundsText(text.toString())) {
+                Rect bounds = new Rect();
+                node.getBoundsInScreen(bounds);
+                if (!bounds.isEmpty()) return bounds;
+            }
+            for (int i = 0; i < node.getChildCount(); i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child == null) continue;
+                try {
+                    Rect found = findPieceSoundsAccessibilityNode(child);
+                    if (found != null) return found;
+                } finally {
+                    child.recycle();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static boolean matchesPieceSoundsText(String source) {
+        String value = Normalizer.normalize(source, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toLowerCase(Locale.US);
+        boolean piece = value.contains("piece") || value.contains("peca")
+                || value.contains("pieza") || value.contains("peces");
+        boolean sound = value.contains("sound") || value.contains("som")
+                || value.contains("sons") || value.contains("sonid")
+                || value.contains("audio");
+        return (piece && sound) || value.contains("piece_sounds")
+                || value.contains("piece-sounds") || value.contains("piecesounds")
+                || value.contains("sons_das_pecas") || value.contains("sons-das-pecas")
+                || value.contains("pecas_som") || value.contains("pecas-som");
+    }
+
     private static View findPieceSoundsAnchor(View view, View skip) {
         if (view == null || view == skip || view.getVisibility() != View.VISIBLE) return null;
         if (matchesPieceSounds(view)) return view;
@@ -282,17 +396,7 @@ final class BoardAppearanceSettings {
                 text.append(view.getResources().getResourceEntryName(view.getId()));
             }
         } catch (Throwable ignored) {}
-        String value = Normalizer.normalize(text.toString(), Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "").toLowerCase(Locale.US);
-        boolean piece = value.contains("piece") || value.contains("peca")
-                || value.contains("pieza") || value.contains("peces");
-        boolean sound = value.contains("sound") || value.contains("som")
-                || value.contains("sons") || value.contains("sonid")
-                || value.contains("audio");
-        return (piece && sound) || value.contains("piece_sounds")
-                || value.contains("piece-sounds") || value.contains("piecesounds")
-                || value.contains("sons_das_pecas") || value.contains("sons-das-pecas")
-                || value.contains("pecas_som") || value.contains("pecas-som");
+        return matchesPieceSoundsText(text.toString());
     }
 
     static void show(Activity activity, Runnable onChanged) {
