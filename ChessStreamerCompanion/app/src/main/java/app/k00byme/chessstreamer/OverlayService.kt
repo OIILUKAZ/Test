@@ -496,11 +496,13 @@ class OverlayService : Service() {
 
             s.candidates.firstOrNull()?.let { best ->
                 val destination = best.move.substring(2, 4)
-                if (s.showDestination) {
+                val feedbackAlreadyMarksBestSquare =
+                    s.feedback.isNotBlank() && s.feedbackTo == destination
+                if (s.showDestination && !feedbackAlreadyMarksBestSquare) {
                     drawDestinationHighlight(canvas, left, top, square, s.flipped,
                         destination, s.destinationColor)
                 }
-                if (s.showFeedbackIcons) {
+                if (s.showFeedbackIcons && !feedbackAlreadyMarksBestSquare) {
                     drawCoachBadge(canvas, left, top, square, s.flipped, "best", destination)
                 }
                 if (s.showArrows) {
