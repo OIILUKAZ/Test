@@ -433,6 +433,10 @@ public final class ChessAssistantPatch {
     public static void install(Activity activity) {
         if (activity == null) return;
         String activityName = activity.getClass().getName();
+        if ("com.chess.features.more.themes.settings.ThemeSettingsActivity".equals(activityName)) {
+            MAIN.postDelayed(() -> BoardAppearanceSettings.installMenu(activity), 350L);
+            return;
+        }
         boolean supported = "com.chess.features.versusbots.game.BotGameActivityV2".equals(activityName)
                 || "com.chess.features.analysis.standalonev2.StandaloneAnalysisActivityV2".equals(activityName)
                 || "com.chess.realchess.ui.game.RealGameActivity".equals(activityName);
@@ -468,6 +472,7 @@ public final class ChessAssistantPatch {
         private final ExecutorService worker = Executors.newSingleThreadExecutor();
         private final ExecutorService specialWorker = Executors.newFixedThreadPool(2);
         private final TextView panel;
+        private View appearanceMenuEntry;
         private final BoardDrawing drawing;
         private final boolean botGame;
         private final TextView autoButton;
@@ -475,6 +480,12 @@ public final class ChessAssistantPatch {
         private final Random autoTiming = new Random();
         private final Runnable poller = new Runnable() {
             @Override public void run() {
+                Activity activity = activityRef.get();
+                if (activity != null && !closed) {
+                    appearanceMenuEntry = BoardAppearanceSettings.syncMenuEntry(
+                            activity, AnalysisOverlay.this, appearanceMenuEntry,
+                            () -> BoardAppearanceSettings.show(activity, drawing::invalidate));
+                }
                 scanAndAnalyze();
                 if (isAttachedToWindow()) handler.postDelayed(this, BOARD_POLL_INTERVAL_MS);
             }
@@ -587,13 +598,11 @@ public final class ChessAssistantPatch {
             panelParams.rightMargin = margin;
             addView(panel, panelParams);
 
-            // The existing, always-visible status panel is also the settings entry point.
-            // This avoids a second overlay control that could be hidden or positioned off-screen.
-            panel.setText("Procurando o tabuleiro…\n⚙ Aparência");
-            panel.setClickable(true);
-            panel.setFocusable(true);
-            panel.setOnClickListener(view ->
-                    BoardAppearanceSettings.show(activity, drawing::invalidate));
+            // Keep status output separate. Appearance settings are exposed only
+            // inside Chess.com's native board/theme customization menu, below Piece sounds.
+            panel.setText("Procurando o tabuleiro…");
+            panel.setClickable(false);
+            panel.setFocusable(false);
 
             if (botGame) {
                 autoButton = new TextView(activity);
@@ -1330,7 +1339,7 @@ public final class ChessAssistantPatch {
         private void setStatus(String value) {
             if (closed) return;
             MAIN.post(() -> {
-                if (!closed && isAttachedToWindow()) panel.setText(value + "\n⚙ Aparência");
+                if (!closed && isAttachedToWindow()) panel.setText(value);
             });
         }
     }
