@@ -834,7 +834,8 @@ public final class ChessAssistantPatch {
             boolean positionChanged = !fen.equals(requestedFen);
             boolean retryDue = fen.equals(failedFen) && now >= retryAfterElapsedRealtime;
             if (!requestInFlight && (positionChanged || retryDue)) requestAnalysis(fen);
-            drawing.setEngine(candidates, evaluation, mate, isBoardFlipped(found));
+            drawing.setEngine(candidates, evaluation, mate, isBoardFlipped(found),
+                    suggestedFeedbackClass);
             publishCompanionState(found);
             if (autoEnabled) maybeAutoMove(fen);
         }
