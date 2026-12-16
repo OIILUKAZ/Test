@@ -126,6 +126,9 @@ val chessAssistantPatch = patch(
             )
         }
 
+        // Chess.com's native board/theme customization screen.
+        hookActivity("Lcom/chess/features/more/themes/settings/ThemeSettingsActivity;")
+
         // Standalone analysis / post-game review.
         hookActivity("Lcom/chess/features/analysis/standalonev2/StandaloneAnalysisActivityV2;")
 
