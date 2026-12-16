@@ -715,6 +715,21 @@ public final class ChessAssistantPatch {
             update.putExtra("feedback", nativeFeedbackClass == null ? "" : nativeFeedbackClass);
             update.putExtra("feedback_from", nativeFeedbackFrom == null ? "" : nativeFeedbackFrom);
             update.putExtra("feedback_to", nativeFeedbackTo == null ? "" : nativeFeedbackTo);
+
+            // The companion draws the same visual layer while recording. Share only
+            // appearance values; game input and recording state remain separate.
+            Boolean side = readPlayerColor(activity, board);
+            BoardAppearanceSettings.Settings appearance = BoardAppearanceSettings.load(activity);
+            update.putExtra("player_is_white", side != null ? side : !isBoardFlipped(board));
+            update.putExtra("appearance_show_arrows", appearance.showArrows);
+            update.putExtra("appearance_show_destination", appearance.showDestination);
+            update.putExtra("appearance_show_feedback_icons", appearance.showFeedbackIcons);
+            update.putExtra("appearance_player_color", appearance.playerArrowColor);
+            update.putExtra("appearance_opponent_color", appearance.opponentArrowColor);
+            update.putExtra("appearance_destination_color", appearance.destinationColor);
+            update.putExtra("appearance_width_percent", appearance.widthPercent);
+            update.putExtra("appearance_opacity_percent", appearance.opacityPercent);
+            update.putExtra("appearance_arrow_style", appearance.arrowStyle);
             update.putExtra("is_bot", botGame);
             update.putExtra("auto_enabled", autoEnabled);
             activity.sendBroadcast(update);
