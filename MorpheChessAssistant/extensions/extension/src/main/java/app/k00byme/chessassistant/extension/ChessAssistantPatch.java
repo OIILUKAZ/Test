@@ -3057,7 +3057,11 @@ public final class ChessAssistantPatch {
             if (appearance.showArrows && candidates.length > 0) {
                 drawCandidate(canvas, candidates[0], 0, left, top, square, false, appearance);
             }
-            drawPredictedCoachMarker(canvas, left, top, square, appearance);
+            boolean feedbackAlreadyMarksBestSquare = !nativeFeedbackSquare.isEmpty()
+                    && nativeFeedbackSquare.equals(predictedCoachSquare);
+            if (!feedbackAlreadyMarksBestSquare) {
+                drawPredictedCoachMarker(canvas, left, top, square, appearance);
+            }
             drawNativeFeedbackMarker(canvas, left, top, square, appearance);
         }
 
