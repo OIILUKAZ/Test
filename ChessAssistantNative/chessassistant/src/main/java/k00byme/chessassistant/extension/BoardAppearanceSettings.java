@@ -3,6 +3,8 @@ package app.k00byme.chessassistant.extension;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.content.Context;
@@ -129,6 +131,40 @@ final class BoardAppearanceSettings {
      * row when that customization menu is present. A positioned overlay row is used
      * only when the host menu is not backed by a vertical LinearLayout.
      */
+    private static final String THEME_MENU_TAG = "chess_assistant_theme_menu_entry";
+    private static final Handler THEME_MENU_HANDLER = new Handler(Looper.getMainLooper());
+
+    static void installMenu(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        View content = activity.findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) return;
+        ViewGroup root = (ViewGroup) content;
+        if (root.findViewWithTag(THEME_MENU_TAG) != null) return;
+
+        FrameLayout overlay = new FrameLayout(activity);
+        overlay.setTag(THEME_MENU_TAG);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        root.addView(overlay, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final View[] entry = new View[1];
+        Runnable sync = new Runnable() {
+            @Override public void run() {
+                if (activity.isFinishing()
+                        || (android.os.Build.VERSION.SDK_INT >= 17 && activity.isDestroyed())) {
+                    THEME_MENU_HANDLER.removeCallbacks(this);
+                    detach(overlay);
+                    return;
+                }
+                entry[0] = syncMenuEntry(activity, overlay, entry[0],
+                        () -> show(activity, null));
+                THEME_MENU_HANDLER.postDelayed(this, 350L);
+            }
+        };
+        THEME_MENU_HANDLER.postDelayed(sync, 300L);
+    }
+
     static View syncMenuEntry(Activity activity, FrameLayout overlay, View existing,
                               Runnable onClick) {
         if (activity == null || overlay == null || activity.isFinishing()) return existing;
