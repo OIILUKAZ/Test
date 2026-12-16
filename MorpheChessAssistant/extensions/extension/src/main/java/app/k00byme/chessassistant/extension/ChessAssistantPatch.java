@@ -433,7 +433,8 @@ public final class ChessAssistantPatch {
     public static void install(Activity activity) {
         if (activity == null) return;
         String activityName = activity.getClass().getName();
-        if ("com.chess.features.more.themes.settings.ThemeSettingsActivity".equals(activityName)) {
+        if (activityName.endsWith(".ThemeSettingsActivity")
+                || activityName.endsWith(".Hilt_ThemeSettingsActivity")) {
             MAIN.postDelayed(() -> BoardAppearanceSettings.installMenu(activity), 350L);
             return;
         }
