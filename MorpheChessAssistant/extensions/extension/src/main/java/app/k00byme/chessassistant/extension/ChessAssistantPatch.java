@@ -659,11 +659,11 @@ public final class ChessAssistantPatch {
                 // Native Chess.com classifications win over the Stockfish fallback.
                 // Unknown native values are ignored before they can suppress a valid fallback.
                 if (nativeFeedbackIsOfficial && !authoritative) return;
-                nativeFeedbackIsOfficial = authoritative;
                 if (closed || !isAttachedToWindow()) return;
                 String liveFen = readFen(boardView);
                 if (positionFen == null || (!positionFen.equals(activeFen)
                         && (!isFen(liveFen) || !positionFen.equals(liveFen)))) return;
+                nativeFeedbackIsOfficial = authoritative;
                 nativeFeedbackFen = positionFen;
                 nativeFeedbackClass = coachClass;
                 nativeFeedbackFrom = originSquare == null ? "" : originSquare;
