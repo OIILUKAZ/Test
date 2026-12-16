@@ -285,11 +285,14 @@ final class BoardAppearanceSettings {
         String value = Normalizer.normalize(text.toString(), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}+", "").toLowerCase(Locale.US);
         boolean piece = value.contains("piece") || value.contains("peca")
-                || value.contains("pieza");
+                || value.contains("pieza") || value.contains("peces");
         boolean sound = value.contains("sound") || value.contains("som")
-                || value.contains("sonid");
+                || value.contains("sons") || value.contains("sonid")
+                || value.contains("audio");
         return (piece && sound) || value.contains("piece_sounds")
-                || value.contains("piece-sounds") || value.contains("piecesounds");
+                || value.contains("piece-sounds") || value.contains("piecesounds")
+                || value.contains("sons_das_pecas") || value.contains("sons-das-pecas")
+                || value.contains("pecas_som") || value.contains("pecas-som");
     }
 
     static void show(Activity activity, Runnable onChanged) {
