@@ -87,13 +87,20 @@ class OverlayService : Service() {
                 else -> return
             }
             val state = runCatching {
+                val playerIsWhite = intent.getBooleanExtra(
+                    "player_is_white", !intent.getBooleanExtra("flipped", false)
+                )
                 val array = JSONArray(intent.getStringExtra("candidates") ?: "[]")
                 val moves = ArrayList<MoveCandidate>()
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
                     val uci = obj.optString("move", "")
                     if (Regex("^[a-h][1-8][a-h][1-8][qrbn]?$").matches(uci)) {
-                        moves += MoveCandidate(uci, obj.optString("label", ""), "")
+                        moves += MoveCandidate(
+                            uci, obj.optString("label", ""),
+                            obj.optString("predicted_reply", ""),
+                            obj.optBoolean("white_to_move", playerIsWhite)
+                        )
                         break
                     }
                 }
@@ -109,7 +116,17 @@ class OverlayService : Service() {
                     specialMove = intent.getStringExtra("special_move") ?: "",
                     feedback = intent.getStringExtra("feedback") ?: "",
                     feedbackFrom = intent.getStringExtra("feedback_from") ?: "",
-                    feedbackTo = intent.getStringExtra("feedback_to") ?: ""
+                    feedbackTo = intent.getStringExtra("feedback_to") ?: "",
+                    playerIsWhite = playerIsWhite,
+                    showArrows = intent.getBooleanExtra("appearance_show_arrows", true),
+                    showDestination = intent.getBooleanExtra("appearance_show_destination", true),
+                    showFeedbackIcons = intent.getBooleanExtra("appearance_show_feedback_icons", true),
+                    playerArrowColor = intent.getIntExtra("appearance_player_color", 0xFF2F73D8.toInt()),
+                    opponentArrowColor = intent.getIntExtra("appearance_opponent_color", 0xFFE05A67.toInt()),
+                    destinationColor = intent.getIntExtra("appearance_destination_color", 0xFF36A657.toInt()),
+                    arrowWidthPercent = intent.getIntExtra("appearance_width_percent", 28).coerceIn(10, 46),
+                    arrowOpacityPercent = intent.getIntExtra("appearance_opacity_percent", 84).coerceIn(10, 100),
+                    arrowStyle = intent.getIntExtra("appearance_arrow_style", 0).coerceIn(0, 2)
                 )
             }.getOrNull() ?: return
             val evalText = when {
@@ -427,12 +444,20 @@ class OverlayService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private data class MoveCandidate(val move: String, val label: String, val predictedReply: String)
+    private data class MoveCandidate(
+        val move: String, val label: String, val predictedReply: String,
+        val whiteToMove: Boolean
+    )
     private data class BoardOverlayState(
         val fen: String, val x: Float, val y: Float, val size: Float,
         val flipped: Boolean, val evaluation: Double, val mate: Int,
         val candidates: List<MoveCandidate>, val specialMove: String,
-        val feedback: String, val feedbackFrom: String, val feedbackTo: String
+        val feedback: String, val feedbackFrom: String, val feedbackTo: String,
+        val playerIsWhite: Boolean, val showArrows: Boolean,
+        val showDestination: Boolean, val showFeedbackIcons: Boolean,
+        val playerArrowColor: Int, val opponentArrowColor: Int,
+        val destinationColor: Int, val arrowWidthPercent: Int,
+        val arrowOpacityPercent: Int, val arrowStyle: Int
     )
 
     private class BoardOverlayView(context: Context) : View(context) {
@@ -470,36 +495,44 @@ class OverlayService : Service() {
             meterPaint.color = 0xCC111318.toInt()
 
             s.candidates.firstOrNull()?.let { best ->
-                drawCoachTint(canvas, left, top, square, s.flipped, best.move, 0xFF81B64C.toInt())
-                drawCoachBadge(canvas, left, top, square, s.flipped, "best", best.move.substring(2, 4))
-                if (isUci(best.predictedReply)) {
-                    drawCoachTint(canvas, left, top, square, s.flipped, best.predictedReply, 0xFF81B64C.toInt())
-                    drawCoachBadge(canvas, left, top, square, s.flipped, "best", best.predictedReply.substring(2, 4))
+                val destination = best.move.substring(2, 4)
+                if (s.showDestination) {
+                    drawDestinationHighlight(canvas, left, top, square, s.flipped,
+                        destination, s.destinationColor)
+                }
+                if (s.showFeedbackIcons) {
+                    drawCoachBadge(canvas, left, top, square, s.flipped, "best", destination)
+                }
+                if (s.showArrows) {
+                    val arrowColor = if (best.whiteToMove == s.playerIsWhite)
+                        s.playerArrowColor else s.opponentArrowColor
+                    drawMove(canvas, s, best, arrowColor)
                 }
             }
-            s.candidates.take(2).forEachIndexed { index, candidate ->
-                drawMove(canvas, s, candidate.move, if (index == 0) 0xFF2F73D8.toInt() else 0xFFFFA12B.toInt())
-            }
-            if (s.candidates.size >= 3) drawMove(canvas, s, s.candidates[2].move, 0xFFBD75FF.toInt())
-            else if (isUci(s.specialMove)) drawMove(canvas, s, s.specialMove, 0xFFBD75FF.toInt())
 
             if (s.feedback.isNotBlank() && s.feedbackTo.matches(Regex("[a-h][1-8]"))) {
-                val color = coachColor(s.feedback)
-                if (s.feedbackFrom.matches(Regex("[a-h][1-8]"))) {
-                    drawCoachTint(canvas, left, top, square, s.flipped, s.feedbackFrom + s.feedbackTo, color)
+                if (s.showDestination) {
+                    drawDestinationHighlight(canvas, left, top, square, s.flipped,
+                        s.feedbackTo, s.destinationColor)
                 }
-                drawCoachBadge(canvas, left, top, square, s.flipped, s.feedback, s.feedbackTo)
+                if (s.showFeedbackIcons) {
+                    drawCoachBadge(canvas, left, top, square, s.flipped, s.feedback, s.feedbackTo)
+                }
             }
         }
 
-        private fun drawMove(canvas: Canvas, s: BoardOverlayState, move: String, color: Int) {
+        private fun drawMove(
+            canvas: Canvas, s: BoardOverlayState, candidate: MoveCandidate, color: Int
+        ) {
+            val move = candidate.move
             if (!isUci(move)) return
             val from = squareCenter(move.substring(0, 2), s.flipped)
             val to = squareCenter(move.substring(2, 4), s.flipped)
-            val x1 = s.x + (from.first + 0.5f) * (s.size / 8f)
-            val y1 = s.y + (from.second + 0.5f) * (s.size / 8f)
-            val x2 = s.x + (to.first + 0.5f) * (s.size / 8f)
-            val y2 = s.y + (to.second + 0.5f) * (s.size / 8f)
+            val square = s.size / 8f
+            val x1 = s.x + (from.first + 0.5f) * square
+            val y1 = s.y + (from.second + 0.5f) * square
+            val x2 = s.x + (to.first + 0.5f) * square
+            val y2 = s.y + (to.second + 0.5f) * square
             val dx = x2 - x1
             val dy = y2 - y1
             val length = hypot(dx, dy)
@@ -508,26 +541,51 @@ class OverlayService : Service() {
             val uy = dy / length
             val nx = -uy
             val ny = ux
-            val width = s.size / 8f * 0.28f
-            val headWidth = s.size / 8f * 0.70f
-            val headLength = min(s.size / 8f * 0.72f, length * 0.38f)
+            val width = max(dp(2f), square * s.arrowWidthPercent / 100f)
+            val sharp = s.arrowStyle == 2
+            val headWidth = square * if (sharp) 0.82f else 0.68f
+            val headLength = min(square * if (sharp) 0.90f else 0.72f, length * 0.42f)
             val baseX = x2 - ux * headLength
             val baseY = y2 - uy * headLength
-            val path = Path().apply {
-                moveTo(x1 + nx * width / 2f, y1 + ny * width / 2f)
-                lineTo(baseX + nx * width / 2f, baseY + ny * width / 2f)
-                lineTo(baseX + nx * headWidth / 2f, baseY + ny * headWidth / 2f)
-                lineTo(x2, y2)
-                lineTo(baseX - nx * headWidth / 2f, baseY - ny * headWidth / 2f)
-                lineTo(baseX - nx * width / 2f, baseY - ny * width / 2f)
-                lineTo(x1 - nx * width / 2f, y1 - ny * width / 2f)
-                close()
-            }
             arrowPaint.color = color
-            arrowPaint.alpha = 215
-            canvas.drawPath(path, arrowPaint)
+            arrowPaint.alpha = (255 * s.arrowOpacityPercent / 100f).toInt()
+
+            if (s.arrowStyle == 0) {
+                arrowPaint.style = Paint.Style.STROKE
+                arrowPaint.strokeWidth = width
+                arrowPaint.strokeCap = Paint.Cap.ROUND
+                arrowPaint.strokeJoin = Paint.Join.ROUND
+                canvas.drawLine(x1, y1, baseX, baseY, arrowPaint)
+                arrowPaint.style = Paint.Style.FILL
+                val head = Path().apply {
+                    moveTo(x2, y2)
+                    lineTo(baseX + nx * headWidth * 0.5f, baseY + ny * headWidth * 0.5f)
+                    lineTo(baseX - nx * headWidth * 0.5f, baseY - ny * headWidth * 0.5f)
+                    close()
+                }
+                canvas.drawPath(head, arrowPaint)
+            } else {
+                val shaftHalf = width * 0.5f
+                val headHalf = headWidth * 0.5f
+                val path = Path().apply {
+                    moveTo(x1 + nx * shaftHalf, y1 + ny * shaftHalf)
+                    lineTo(baseX + nx * shaftHalf, baseY + ny * shaftHalf)
+                    lineTo(baseX + nx * headHalf, baseY + ny * headHalf)
+                    lineTo(x2, y2)
+                    lineTo(baseX - nx * headHalf, baseY - ny * headHalf)
+                    lineTo(baseX - nx * shaftHalf, baseY - ny * shaftHalf)
+                    lineTo(x1 - nx * shaftHalf, y1 - ny * shaftHalf)
+                    close()
+                }
+                canvas.drawPath(path, arrowPaint)
+            }
+
             arrowPaint.alpha = 255
+            arrowPaint.style = Paint.Style.FILL
+            arrowPaint.strokeCap = Paint.Cap.BUTT
+            arrowPaint.strokeJoin = Paint.Join.MITER
         }
+
 
         private fun coachColor(classification: String): Int = when (classification.lowercase()) {
             "brilliant" -> 0xFF1BACA6.toInt()
@@ -539,22 +597,19 @@ class OverlayService : Service() {
             else -> 0xFF81B64C.toInt()
         }
 
-        private fun drawCoachTint(
+        private fun drawDestinationHighlight(
             canvas: Canvas, left: Float, top: Float, square: Float,
-            flipped: Boolean, move: String, color: Int
+            flipped: Boolean, destination: String, color: Int
         ) {
-            if (!isUci(move)) return
+            if (!destination.matches(Regex("[a-h][1-8]"))) return
+            val (column, row) = squareCenter(destination, flipped)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
                 this.color = color
-                alpha = 105
+                alpha = 110
             }
-            val from = squareCenter(move.substring(0, 2), flipped)
-            val to = squareCenter(move.substring(2, 4), flipped)
-            canvas.drawRect(left + from.first * square, top + from.second * square,
-                left + (from.first + 1) * square, top + (from.second + 1) * square, paint)
-            canvas.drawRect(left + to.first * square, top + to.second * square,
-                left + (to.first + 1) * square, top + (to.second + 1) * square, paint)
+            canvas.drawRect(left + column * square, top + row * square,
+                left + (column + 1) * square, top + (row + 1) * square, paint)
         }
 
         private fun drawCoachBadge(
@@ -565,9 +620,9 @@ class OverlayService : Service() {
             val (column, row) = squareCenter(destination, flipped)
             val cellLeft = left + column * square
             val cellTop = top + row * square
-            val badgeSize = square * 0.36f
-            val x = cellLeft + square * if (column == 7) 0.60f else 0.78f
-            val y = cellTop - square * 0.13f
+            val badgeSize = square * 0.34f
+            val x = cellLeft + square - badgeSize * 0.98f
+            val y = cellTop + square * 0.02f
             val rect = RectF(x, y, x + badgeSize, y + badgeSize)
             val color = when (classification.lowercase()) {
                 "brilliant" -> 0xFF1BACA6.toInt()
