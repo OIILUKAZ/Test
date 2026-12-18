@@ -26,6 +26,21 @@ val chessAssistantPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        fun copyBundledResource(bundlePath: String, apkPath: String) {
+            val loader = Class.forName(
+                "app.k00byme.chessassistant.ChessAssistantPatchKt"
+            ).classLoader
+            val input = loader.getResourceAsStream(bundlePath)
+                ?: throw IllegalStateException("Maia-3 resource missing from patch bundle: $bundlePath")
+            val output = resourceFile(apkPath, false)
+            output.parentFile?.mkdirs()
+            input.use { source ->
+                output.outputStream().use { target -> source.copyTo(target) }
+            }
+            require(output.isFile && output.length() > 0L) {
+                "Could not add resource to the APK: $apkPath"
+            }
+        }
         // Maia-3 ONNX weights are downloaded on demand. The ONNX Runtime native
         // bridge and core are packaged for the Android ABIs supported by this patch.
         listOf("arm64-v8a", "armeabi-v7a").forEach { abi ->
