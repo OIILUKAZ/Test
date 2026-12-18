@@ -2,8 +2,8 @@ group = "app.k00byme"
 
 patches {
     about {
-        name = "Chess Assistant"
-        description = "Stockfish MultiPV suggestions (best, good and least favorable), labeled arrows and evaluation for Chess.com online games, bot games and analysis."
+        name = "Chess Assistant · Maia-3"
+        description = "On-device Maia-3 human-move predictions, native Chess.com Coach feedback, and customizable arrows and square highlights for online games, bot games and analysis."
         source = "https://github.com/k00byme/Test/tree/chess-assistant-mirror/MorpheChessAssistant"
         author = "k00byme"
         contact = "GitHub issues"
