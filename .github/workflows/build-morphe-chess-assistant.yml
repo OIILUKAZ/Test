@@ -1,3 +1,4 @@
+# Maia-3-only patch build; no Stockfish engine or NNUE payload is packaged.
 name: Build Maia-3 Morphe Chess Assistant
 run-name: Build Maia-3 Chess Assistant 1.0.0
 
