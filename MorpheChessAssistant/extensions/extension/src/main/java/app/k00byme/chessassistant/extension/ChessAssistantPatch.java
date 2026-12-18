@@ -99,18 +99,8 @@ public final class ChessAssistantPatch {
                 }
             };
 
-    private static final int FAST_ENGINE_DEPTH = 12;
-    // Only the principal Stockfish line is requested and rendered.
-    private static final int FAST_ENGINE_VARIANTS = 1;
     private static final int ENGINE_DEPTH = 12;
-    // Local Stockfish receives a high depth ceiling and stops by its time budget.
-    private static final int LOCAL_ENGINE_DEPTH = 30;
-    private static final int LOCAL_SPECIAL_ENGINE_DEPTH = 30;
-    private static final int LOCAL_SPECIAL_ENGINE_VARIANTS = 1;
-    private static final int ENGINE_REQUEST_VARIANTS = 1;
     private static final int ENGINE_VARIANTS = 1;
-    private static final int FAST_ENGINE_MAX_THINKING_TIME_MS = 250;
-    private static final int ENGINE_MAX_THINKING_TIME_MS = 250;
     private static final long BOARD_POLL_INTERVAL_MS = 120L;
     private static final long ENGINE_TIMEOUT_MS = 15000L;
     private static final long AUTO_MIN_DELAY_MS = 2000L;
@@ -1873,54 +1863,6 @@ public final class ChessAssistantPatch {
             ANALYSIS_CACHE.put(fen, new EngineResult(result.bestMove, result.evaluation,
                     result.mate, null, result.candidates.clone()));
         }
-    }
-
-    private static EngineResult fetchAnalysis(String fen, CandidateUpdateListener listener) {
-        EngineResult cached = getCachedAnalysis(fen);
-        if (cached != null) {
-            notifyCandidateUpdate(listener, cached);
-            return cached;
-        }
-
-        // This build uses the bundled local Stockfish 19 only. Wait for its first
-        // asset extraction/UCI initialization instead of silently substituting a
-        // cloud engine during the first position.
-        final long initializationDeadline = SystemClock.elapsedRealtime() + 65000L;
-        while (!LocalStockfishEngine.isReady()
-                && LocalStockfishEngine.isInitializing()
-                && !Thread.currentThread().isInterrupted()
-                && SystemClock.elapsedRealtime() < initializationDeadline) {
-            try {
-                Thread.sleep(100L);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                return EngineResult.error("carregamento do Stockfish 19 cancelado");
-            }
-        }
-
-        if (Thread.currentThread().isInterrupted()) {
-            return EngineResult.error("análise cancelada porque a posição mudou");
-        }
-        if (!LocalStockfishEngine.isReady()) {
-            String reason = LocalStockfishEngine.getLastError();
-            return EngineResult.error("Stockfish 19 local indisponível"
-                    + (reason == null || reason.trim().isEmpty() ? "" : ": " + reason));
-        }
-
-        EngineResult local = fetchLocalStockfish(
-                fen, LOCAL_ENGINE_DEPTH, 1, ANALYSIS_COLLECTION_TIMEOUT_MS, listener);
-        if (local == null || local.error != null || local.candidates.length == 0) {
-            return local == null
-                    ? EngineResult.error("Stockfish 19 não retornou uma jogada válida")
-                    : local;
-        }
-
-        // Guarantee one principal candidate all the way to both overlay renderers.
-        CandidateMove best = local.candidates[0];
-        EngineResult single = new EngineResult(
-                best.move, local.evaluation, local.mate, null, new CandidateMove[]{best});
-        cacheAnalysis(fen, single);
-        return single;
     }
 
     private static void notifyCandidateUpdate(CandidateUpdateListener listener, EngineResult result) {
