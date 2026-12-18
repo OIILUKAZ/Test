@@ -12,8 +12,8 @@ private const val EXTENSION_CLASS = "Lapp/k00byme/chessassistant/extension/Mobil
 
 @Suppress("unused")
 val chessAssistantPatch = patch(
-    name = "BEST Chess Assistant 14.5.5",
-    description = "Android adaptation of Ech0's BEST Cheat 14.5.5 userscript with a floating mobile bubble, Stockfish 19, Maia-3, move grading, humanization and live board assistance.",
+    name = "Maia-3 Mobile Chess Assistant",
+    description = "Mobile Chess.com assistant with a movable settings bubble, Maia-3 5M local inference by default, move feedback, arrows and appearance controls.",
     default = true
 ) {
     compatibleWith(Constants.CHESS_COM_COMPATIBILITY)
@@ -83,6 +83,9 @@ val chessAssistantPatch = patch(
                 )
             )
         }
+
+        // Chess.com native theme/customization screen: show the movable settings bubble while this Activity is open.
+        hookActivity("Lcom/chess/features/more/themes/settings/ThemeSettingsActivity;")
 
         // Play against bots.
         hookActivity("Lcom/chess/features/versusbots/game/BotGameActivityV2;")
