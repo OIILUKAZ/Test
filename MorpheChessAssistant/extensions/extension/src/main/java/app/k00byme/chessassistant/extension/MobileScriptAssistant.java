@@ -222,12 +222,12 @@ public final class MobileScriptAssistant {
 
         private void createBubble(Activity activity) {
             bubble = new TextView(activity);
-            bubble.setText("♞");
+            bubble.setText("⚙");
             bubble.setTextColor(Color.WHITE);
             bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 27);
             bubble.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             bubble.setGravity(Gravity.CENTER);
-            bubble.setContentDescription("Abrir Chess Assistant");
+            bubble.setContentDescription("Abrir ou ocultar as configurações do Chess Assistant");
             GradientDrawable bg = new GradientDrawable();
             bg.setShape(GradientDrawable.OVAL);
             bg.setColor(Color.rgb(25, 32, 43));
