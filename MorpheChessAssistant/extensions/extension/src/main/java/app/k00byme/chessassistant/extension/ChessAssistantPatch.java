@@ -2912,8 +2912,14 @@ public final class ChessAssistantPatch {
             if (appearance.showArrows && candidates.length > 0) {
                 drawCandidate(canvas, candidates[0], 0, left, top, square, false, appearance);
             }
-            boolean feedbackAlreadyMarksBestSquare = !nativeFeedbackSquare.isEmpty()
-                    && nativeFeedbackSquare.equals(predictedCoachSquare);
+            if (candidates.length > 0 && isUciMove(candidates[0].move)) {
+                String predictedDestination = candidates[0].move.substring(2, 4);
+                // Avoid painting the same square twice when native feedback is on it.
+                if (!predictedDestination.equals(nativeFeedbackSquare)) {
+                    drawDestinationHighlight(canvas, left, top, square,
+                            predictedDestination, appearance);
+                }
+            }
             // The Maia policy prediction is not a Coach quality classification.
             // Keep only Chess.com's native played-move feedback icon.
             drawNativeFeedbackMarker(canvas, left, top, square, appearance);
@@ -2937,6 +2943,34 @@ public final class ChessAssistantPatch {
                     nativeFeedbackSquare, nativeFeedbackDrawable, appearance);
         }
 
+        private void drawDestinationHighlight(Canvas canvas, float left, float top, float square,
+                                              String destinationSquare,
+                                              BoardAppearanceSettings.Settings appearance) {
+            if (!appearance.showDestination || !isAlgebraicSquare(destinationSquare)) return;
+            int file = destinationSquare.charAt(0) - 'a';
+            int rank = destinationSquare.charAt(1) - '1';
+            int column = flipped ? 7 - file : file;
+            int row = flipped ? rank : 7 - rank;
+            float cellLeft = left + column * square;
+            float cellTop = top + row * square;
+            coachTintPaint.setColor(appearance.destinationColor);
+            if (appearance.destinationMode == BoardAppearanceSettings.Settings.DESTINATION_OUTLINE) {
+                coachTintPaint.setStyle(Paint.Style.STROKE);
+                coachTintPaint.setStrokeWidth(Math.max(dp(getContext(), 2), square * 0.055f));
+                coachTintPaint.setAlpha(235);
+                float inset = coachTintPaint.getStrokeWidth() / 2.0f;
+                canvas.drawRect(cellLeft + inset, cellTop + inset,
+                        cellLeft + square - inset, cellTop + square - inset, coachTintPaint);
+            } else {
+                coachTintPaint.setStyle(Paint.Style.FILL);
+                coachTintPaint.setAlpha(110);
+                canvas.drawRect(cellLeft, cellTop, cellLeft + square, cellTop + square,
+                        coachTintPaint);
+            }
+            coachTintPaint.setAlpha(255);
+            coachTintPaint.setStyle(Paint.Style.FILL);
+        }
+
         private void drawCoachMarker(Canvas canvas, float left, float top, float square,
                                      String classification, String destinationSquare,
                                      Drawable drawable, BoardAppearanceSettings.Settings appearance) {
@@ -2948,25 +2982,8 @@ public final class ChessAssistantPatch {
             float cellLeft = left + toColumn * square;
             float cellTop = top + toRow * square;
 
-            // Destination highlight is independent of the feedback icon.
-            if (appearance.showDestination) {
-                coachTintPaint.setColor(appearance.destinationColor);
-                if (appearance.destinationMode == BoardAppearanceSettings.Settings.DESTINATION_OUTLINE) {
-                    coachTintPaint.setStyle(Paint.Style.STROKE);
-                    coachTintPaint.setStrokeWidth(Math.max(dp(getContext(), 2), square * 0.055f));
-                    coachTintPaint.setAlpha(235);
-                    float inset = coachTintPaint.getStrokeWidth() / 2.0f;
-                    canvas.drawRect(cellLeft + inset, cellTop + inset,
-                            cellLeft + square - inset, cellTop + square - inset, coachTintPaint);
-                } else {
-                    coachTintPaint.setStyle(Paint.Style.FILL);
-                    coachTintPaint.setAlpha(110);
-                    canvas.drawRect(cellLeft, cellTop, cellLeft + square, cellTop + square,
-                            coachTintPaint);
-                }
-                coachTintPaint.setAlpha(255);
-                coachTintPaint.setStyle(Paint.Style.FILL);
-            }
+            drawDestinationHighlight(canvas, left, top, square,
+                    destinationSquare, appearance);
 
             CoachIcons.Definition definition = CoachIcons.definition(classification);
             if (!appearance.showFeedbackIcons || drawable == null || definition == null) return;
