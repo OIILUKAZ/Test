@@ -180,54 +180,21 @@ final class BoardAppearanceSettings {
     static View syncMenuEntry(Activity activity, FrameLayout overlay, View existing,
                               Runnable onClick) {
         if (activity == null || overlay == null || activity.isFinishing()) return existing;
-        View decor;
-        try {
-            Window window = activity.getWindow();
-            decor = window == null ? null : window.getDecorView();
-        } catch (Throwable ignored) {
-            decor = null;
-        }
-
-        // The bubble exists only while the native theme menu's "Piece sounds" row
-        // is visible. It is not installed on gameplay screens or other settings pages.
-        View anchor = decor == null ? null : findPieceSoundsAnchor(decor, overlay);
-        Rect bounds = null;
-        if (anchor == null || !anchor.isShown() || anchor.getWidth() <= 0) {
-            bounds = decor == null ? null : findPieceSoundsAccessibilityBounds(decor);
-            if (bounds == null || bounds.isEmpty()) {
-                if (existing != null) existing.setVisibility(View.GONE);
-                return existing;
-            }
-        }
-
         if (existing == null || existing.getParent() != overlay) {
             detach(existing);
-            existing = createMenuEntry(activity, anchor, onClick);
+            existing = createMenuEntry(activity, null, onClick);
             overlay.addView(existing);
         } else {
             existing.setOnClickListener(v -> onClick.run());
         }
 
-        int[] overlayLocation = new int[2];
-        overlay.getLocationOnScreen(overlayLocation);
+        // ThemeSettingsActivity is the visibility gate: the bubble stays available
+        // throughout the theme screen, independent of the list's scroll position.
         int size = dp(activity, 44);
-        int left;
-        int top;
-        if (anchor != null && anchor.isShown() && anchor.getWidth() > 0) {
-            int[] location = new int[2];
-            anchor.getLocationOnScreen(location);
-            left = location[0] - overlayLocation[0] + anchor.getWidth() - size - dp(activity, 8);
-            top = location[1] - overlayLocation[1] + (anchor.getHeight() - size) / 2;
-        } else {
-            left = bounds.right - overlayLocation[0] - size - dp(activity, 8);
-            top = (bounds.top + bounds.bottom) / 2 - overlayLocation[1] - size / 2;
-        }
-        left = Math.max(dp(activity, 4), Math.min(left, Math.max(dp(activity, 4), overlay.getWidth() - size - dp(activity, 4))));
-        top = Math.max(dp(activity, 4), Math.min(top, Math.max(dp(activity, 4), overlay.getHeight() - size - dp(activity, 4))));
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
-        params.leftMargin = left;
-        params.topMargin = top;
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                size, size, Gravity.END | Gravity.BOTTOM);
+        params.rightMargin = dp(activity, 16);
+        params.bottomMargin = dp(activity, 88);
         existing.setLayoutParams(params);
         existing.setVisibility(View.VISIBLE);
         existing.bringToFront();
