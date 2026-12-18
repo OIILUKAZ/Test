@@ -3712,7 +3712,7 @@ self.addEventListener("unhandledrejection", function(ev) {
                     add("https://unpkg.com" + suffix.slice(4));
                 }
             } else if (parsed.hostname === "unpkg.com") {
-                const npmPath = "/npm/" + parsed.pathname.replace(/^\\/+/, "");
+                const npmPath = "/npm/" + parsed.pathname.replace(/^\/+/, "");
                 add("https://cdn.jsdelivr.net" + npmPath + parsed.search + parsed.hash);
                 add("https://fastly.jsdelivr.net" + npmPath + parsed.search + parsed.hash);
             }
