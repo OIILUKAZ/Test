@@ -463,7 +463,6 @@ public final class ChessAssistantPatch {
         private final ExecutorService worker = Executors.newSingleThreadExecutor();
         private final ExecutorService specialWorker = Executors.newFixedThreadPool(2);
         private final TextView panel;
-        private View appearanceMenuEntry;
         private final BoardDrawing drawing;
         private final boolean botGame;
         private final TextView autoButton;
@@ -471,12 +470,6 @@ public final class ChessAssistantPatch {
         private final Random autoTiming = new Random();
         private final Runnable poller = new Runnable() {
             @Override public void run() {
-                Activity activity = activityRef.get();
-                if (activity != null && !closed) {
-                    appearanceMenuEntry = BoardAppearanceSettings.syncMenuEntry(
-                            activity, AnalysisOverlay.this, appearanceMenuEntry,
-                            () -> BoardAppearanceSettings.show(activity, drawing::invalidate));
-                }
                 scanAndAnalyze();
                 if (isAttachedToWindow()) handler.postDelayed(this, BOARD_POLL_INTERVAL_MS);
             }
