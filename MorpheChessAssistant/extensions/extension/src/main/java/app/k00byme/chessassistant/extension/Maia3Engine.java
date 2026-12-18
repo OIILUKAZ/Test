@@ -34,7 +34,7 @@ import java.util.concurrent.Executors;
 
 /**
  * On-device Maia-3 inference. Maia predicts human moves; it is not a
- * minimax/Stockfish engine and never substitutes a best-move service.
+ * minimax search engine and never substitutes an external best-move service.
  *
  * ONNX exports are fetched on demand and cached in the app-private files dir.
  * Exactly one model session is resident at a time.
