@@ -1,10 +1,10 @@
-name: Build Android Script Chess Assistant
-run-name: Build BEST Chess Assistant 14.5.5 for Chess.com Android
+name: Build Maia-3 Mobile Chess Assistant
+run-name: Build Maia-3 mobile assistant for Chess.com Android
 
 on:
   push:
     branches:
-      - chess-script-14-5-5-rebuild
+      - maia3-mobile-floating
   workflow_dispatch:
 
 permissions:
@@ -66,7 +66,11 @@ jobs:
           grep -q "window.__nativeOpenPanel" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q "bridge.httpRequest" MorpheChessAssistant/patches/src/main/resources/chess-assistant/index.html
           grep -q "setTouchRegions" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
-          grep -q "BEST Cheat" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ANDROID-ADAPTATION.txt
+          grep -q "Maia-3 5M" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
+          grep -q 'engineMode: "local"' MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
+          grep -q 'localModelId: "maia3_5m"' MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
+          grep -q "ThemeSettingsActivity" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
+          grep -q 'bubble.setText("⚙")' MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
           test -s MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
 
       - name: Build Morphe bundle
@@ -89,7 +93,7 @@ jobs:
       - name: Upload MPP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chess-assistant-best-script-14.5.5
+          name: chess-assistant-maia3-mobile
           path: MorpheChessAssistant/patches/build/libs/*.mpp
           if-no-files-found: error
           compression-level: 0
