@@ -39,7 +39,7 @@ import java.text.Normalizer;
 import java.util.Locale;
 
 /**
- * Board-only appearance preferences for the Stockfish/Coach visual layer.
+ * Board-only appearance preferences for the Maia-3/Coach visual layer.
  * It does not modify the Chess game, move input, capture, or Stream services.
  */
 final class BoardAppearanceSettings {
