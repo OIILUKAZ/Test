@@ -1,6 +1,6 @@
-# BEST Chess Assistant 14.5.5 — Morphe Android port
+# Maia-3 Mobile Chess Assistant — Morphe Android patch
 
-Android adaptation of the user-supplied **BEST Cheat for Chess.com & Lichess** userscript, version **14.5.5** by Ech0 (MIT).
+Android adaptation of the supplied 14.5.5 Chess Assistant userscript, retaining its Maia-3 runtime, analysis UI, move feedback and mobile controls.
 
 ## Target
 
@@ -11,6 +11,7 @@ Android adaptation of the user-supplied **BEST Cheat for Chess.com & Lichess** u
   - `com.chess.features.versusbots.game.BotGameActivityV2`
   - `com.chess.realchess.ui.game.RealGameActivity`
   - `com.chess.features.analysis.standalonev2.StandaloneAnalysisActivityV2`
+  - `com.chess.features.more.themes.settings.ThemeSettingsActivity`
 
 The source APK is not stored in this repository. Compatibility is declared for the exact version above; the build checks patch packaging, not patch application against a private APK.
 
@@ -18,9 +19,10 @@ The source APK is not stored in this repository. Compatibility is declared for t
 
 The script has a settings menu, so the Android port uses a native draggable floating bubble:
 
-- Tap the bubble to open the script panel.
-- Drag the bubble to reposition it.
+- Tap the gear bubble to open or restore the script settings panel.
+- Drag the bubble to reposition it; its position is saved.
 - Minimize the panel to hide it and return to the bubble.
+- The same bubble is injected into Chess.com's native board/theme settings screen and is removed when that screen closes.
 - The panel uses the script's single-column layout by default.
 - The transparent WebView draws board overlays but forwards board touches outside the menu and its dialogs to Chess.com.
 
@@ -42,9 +44,9 @@ The WebView loop is adjusted to 80 ms for mobile. The script defaults to a one-c
 
 The supplied script includes:
 
-- Stockfish 19 Lite and Full, Stockfish 19 asm.js, and older Stockfish model choices.
 - Maia-3 5M, 23M and 79M model options.
-- Cloud, Online and Local engine modes with fallback behavior.
+- Maia-3 5M ONNX is the default local mobile engine; the 5M preset is selected for lower phone resource use.
+- Stockfish model options remain selectable as alternatives in the original model registry.
 - Auto-analysis, principal variation, MultiPV candidates and engine focus.
 - Move grading and per-side score tallies.
 - Humanized move selection and timing presets.
@@ -53,7 +55,7 @@ The supplied script includes:
 - Lichess opening data and explorer lookup.
 - Theme, panel format, advanced UI, help and language settings.
 
-The source defaults are preserved except for the mobile-specific loop interval and single-column layout. For example, move grading and multi-best arrows remain user-configurable in the panel, matching the original script defaults.
+Maia-3 is forced as the initial local engine during a one-time migration from prior Stockfish defaults; afterward, the user can change engine and model settings. Move grading and multi-best arrows remain user-configurable.
 
 ## Native behavior notes
 
@@ -72,8 +74,8 @@ The source defaults are preserved except for the mobile-specific loop interval a
 
 ## Build
 
-GitHub Actions workflow: **Build Android Script Chess Assistant**.
+GitHub Actions workflow: **Build Maia-3 Mobile Chess Assistant**.
 
-It runs JavaScript syntax checks, fetches the pinned Stockfish WebAssembly runtime, builds the Morphe bundle using `gradle buildAndroid`, checks the generated `.mpp` archive and uploads the artifact.
+It runs JavaScript syntax checks, checks the Maia-3 default and ThemeSettingsActivity hook, fetches the optional Stockfish WebAssembly alternative, builds the Morphe bundle using `gradle buildAndroid`, checks the generated `.mpp` archive and uploads the artifact.
 
 A successful CI build validates the bundle and its contents. It does not replace installation and runtime testing on the exact Chess.com APK.
