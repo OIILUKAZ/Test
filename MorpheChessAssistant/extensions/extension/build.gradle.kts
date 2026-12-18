@@ -1,3 +1,9 @@
+repositories {
+    google()
+    mavenCentral()
+    maven { url = uri("https://jitpack.io") }
+}
+
 extension {
     name = "extensions/extension.mpe"
 }
