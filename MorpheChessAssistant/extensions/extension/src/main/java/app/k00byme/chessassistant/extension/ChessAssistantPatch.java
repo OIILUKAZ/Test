@@ -101,6 +101,7 @@ public final class ChessAssistantPatch {
 
     private static final int ENGINE_DEPTH = 12;
     private static final int ENGINE_VARIANTS = 1;
+    private static final int ENGINE_MAX_THINKING_TIME_MS = 250;
     private static final long BOARD_POLL_INTERVAL_MS = 120L;
     private static final long ENGINE_TIMEOUT_MS = 15000L;
     private static final long AUTO_MIN_DELAY_MS = 2000L;
