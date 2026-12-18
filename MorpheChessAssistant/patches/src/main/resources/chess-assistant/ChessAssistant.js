@@ -10288,13 +10288,12 @@ function applyMenuPosition() {
             state.ui.segSFOnline.classList.toggle("active", m === "sfonline");
             state.ui.segLocal.classList.toggle("active", m === "local");
             state.isThinking = false;
-            if (m === "local") {
-                if (!state.localEngine && !state.engineLoadingInProgress) loadLocalEngine();
-            } else {
-                if (state.currentCloudRequest) {
-                    try { state.currentCloudRequest.abort(); } catch(_) {}
-                    state.currentCloudRequest = null;
-                }
+            if (state.currentCloudRequest) {
+                try { state.currentCloudRequest.abort(); } catch(_) {}
+                state.currentCloudRequest = null;
+            }
+            if (m === "local" && !state.localEngine && !state.engineLoadingInProgress) {
+                loadLocalEngine();
             }
             updateUI();
         };
@@ -10356,7 +10355,7 @@ function applyMenuPosition() {
             state.ui.localModalOv.onclick = (e) => { if (e.target === state.ui.localModalOv) state.ui.localModalOv.style.display = "none"; };
         }
 
-        shadow.getElementById("btnLocalInstall").onclick   = () => { loadLocalEngine(); updateLocalSettingsUI(); };
+        shadow.getElementById("btnLocalInstall").onclick   = () => { setMode("local"); updateLocalSettingsUI(); };
         shadow.getElementById("btnLocalReinstall").onclick = () => reinstallEngine();
         shadow.getElementById("btnLocalUninstall").onclick = () => { if (confirm("Uninstall local engine and clear cache?")) uninstallEngine(); };
 
@@ -10379,7 +10378,7 @@ function applyMenuPosition() {
             syncLocalSettingsInputs();
             setEngineStatus("not_installed", "");
             updateLocalSettingsUI();
-            loadLocalEngine();
+            setMode("local");
         };
 
         syncLocalSettingsInputs();
