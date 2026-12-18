@@ -4381,6 +4381,14 @@ self.onmessage = async (ev) => {
     function triggerFallback() {
         if (settings.engineMode === 'local') return;
         state.isThinking = false;
+        // An explicit Online selection must remain Online after provider/network errors.
+        if (settings.engineMode === 'sfonline') {
+            state.pendingManualMove = false;
+            state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Online API Error", "--");
+            state.lastLiveResult = formatLiveResult("!", { text: "Online API unavailable — Online mode preserved", color: "#f85149" }, "", "Check connection or retry Analyze Position");
+            updateUI();
+            return;
+        }
         if (state.currentCloudRequest) {
             try { state.currentCloudRequest.abort(); } catch (_) {}
             state.currentCloudRequest = null;
@@ -4887,7 +4895,7 @@ self.onmessage = async (ev) => {
     function analyzeSFOnline(finalFEN, depth) {
         const ctx = prepareCloudHumanContext(finalFEN, depth, 15);
         const actualDepth = ctx.actualDepth;
-        const url = `https://stockfish.online/api/s/v2.php?fen=${encodeURIComponent(finalFEN)}&depth=${actualDepth}&mode=bestmove`;
+        const url = `https://stockfish.online/api/s/v2.php?fen=${encodeURIComponent(finalFEN)}&depth=${Math.min(actualDepth, 15)}`;
         state.lastLiveResult = formatLiveResult("...", { text: "Online Analyzing...", color: "#58a6ff" }, "", "Waiting for API...");
         updateUI();
 
