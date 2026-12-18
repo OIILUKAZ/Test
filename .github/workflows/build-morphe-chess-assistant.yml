@@ -43,6 +43,23 @@ jobs:
           set -o pipefail
           sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Fetch ONNX Runtime Android native libraries
+        run: |
+          set -euo pipefail
+          VERSION="1.32.0"
+          AAR="$RUNNER_TEMP/onnxruntime-android-$VERSION.aar"
+          curl -fL --retry 3 "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$VERSION/onnxruntime-android-$VERSION.aar" -o "$AAR"
+          mkdir -p "$RUNNER_TEMP/onnxruntime-aar"
+          unzip -q "$AAR" 'jni/arm64-v8a/*.so' 'jni/armeabi-v7a/*.so' -d "$RUNNER_TEMP/onnxruntime-aar"
+          DEST="MorpheChessAssistant/patches/src/main/resources/onnxruntime"
+          for ABI in arm64-v8a armeabi-v7a; do
+            mkdir -p "$DEST/$ABI"
+            for LIB in libonnxruntime.so libonnxruntime4j_jni.so; do
+              cp "$RUNNER_TEMP/onnxruntime-aar/jni/$ABI/$LIB" "$DEST/$ABI/$LIB"
+              test -s "$DEST/$ABI/$LIB"
+            done
+          done
+
       - name: Verify source does not contain Stockfish runtime
         run: |
           set -euo pipefail
@@ -54,6 +71,10 @@ jobs:
           test -s MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/Maia3Engine.java
           grep -q 'onnxruntime-android' MorpheChessAssistant/extensions/extension/build.gradle.kts
           grep -q 'chesslib' MorpheChessAssistant/extensions/extension/build.gradle.kts
+          test -s MorpheChessAssistant/patches/src/main/resources/onnxruntime/arm64-v8a/libonnxruntime.so
+          test -s MorpheChessAssistant/patches/src/main/resources/onnxruntime/arm64-v8a/libonnxruntime4j_jni.so
+          test -s MorpheChessAssistant/patches/src/main/resources/onnxruntime/armeabi-v7a/libonnxruntime.so
+          test -s MorpheChessAssistant/patches/src/main/resources/onnxruntime/armeabi-v7a/libonnxruntime4j_jni.so
 
       - name: Build Morphe bundle
         working-directory: MorpheChessAssistant
@@ -76,6 +97,10 @@ jobs:
             exit 1
           fi
           unzip -p "$MPP" extensions/extension.mpe | strings | grep -q 'Maia3Engine'
+          for ABI in arm64-v8a armeabi-v7a; do
+            unzip -l "$MPP" | grep -q "onnxruntime/$ABI/libonnxruntime.so"
+            unzip -l "$MPP" | grep -q "onnxruntime/$ABI/libonnxruntime4j_jni.so"
+          done
           unzip -p "$MPP" META-INF/MANIFEST.MF | grep -q 'Version: 1.0.0'
           sha256sum "$MPP"
 
