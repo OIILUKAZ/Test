@@ -4897,8 +4897,65 @@ self.onmessage = async (ev) => {
         state.pendingManualMove = false;
         const detail = String(reason || "Unknown error").replace(/\\s+/g, " ").slice(0, 150);
         state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Online API Error", "--");
-        state.lastLiveResult = formatLiveResult("!", { text: "Online API Error: " + detail, color: "#f85149" }, "", "Check connection or retry Analyze Position");
+        state.lastLiveResult = formatLiveResult("!", { text: "Online API unavailable: " + detail, color: "#f85149" }, "", "Check connection or retry Analyze Position");
         updateUI();
+    }
+
+    function finishSFOnlineData(data, depth, sentFEN, provider) {
+        if (sentFEN && sentFEN !== state.lastSentFEN) return;
+        if (settings.engineMode !== "sfonline") return;
+        if (!data || data.type === "error" || data.error || !data.move && !data.bestmove) {
+            throw new Error((data && (data.text || data.message || data.error)) || (provider + " returned no move"));
+        }
+        const rawMove = String(data.move || data.bestmove || "").trim();
+        const bestMove = rawMove.startsWith("bestmove ") ? rawMove.split(/\\s+/)[1] : rawMove.split(/\\s+/)[0];
+        if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/i.test(bestMove)) throw new Error(provider + " returned invalid move");
+        const continuation = Array.isArray(data.continuationArr)
+            ? data.continuationArr
+            : (typeof data.continuation === "string" ? data.continuation.trim().split(/\\s+/).filter(Boolean) : []);
+        const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
+        const sideToMove = sentFEN.split(" ")[1] || "w";
+        const parsed = parseCloudResultToPVEntry({
+            move: bestMove,
+            eval: data.eval !== undefined ? data.eval : data.evaluation,
+            mate: data.mate,
+            depth: data.depth || depth,
+            continuationArr: continuation
+        }, sideToMove);
+        if (settings.humanMode && parsed) {
+            state.localMultiPV = { 1: parsed.entry };
+            finalizeCloudHumanMove(parsed.entry, sentFEN, depth, duration);
+            return;
+        }
+        state.isThinking = false;
+        state.lastCandidates = parsed ? buildCandidatesFromMultiPV({ 1: parsed.entry }, sentFEN, bestMove) : [];
+        processBestMove(bestMove, data.eval !== undefined ? data.eval : data.evaluation, data.mate,
+            continuation.length ? continuation : [bestMove], data.winChance || null, duration, data.depth || depth, true);
+        updateUI();
+    }
+
+    function analyzeSFOnlineFallback(finalFEN, depth, originalError) {
+        const payload = { fen: finalFEN, depth: Math.min(Math.max(1, depth || 12), 18) };
+        state.lastLiveResult = formatLiveResult("...", { text: "Online backup server...", color: "#d29922" }, "", "Trying alternate online engine...");
+        updateUI();
+        state.currentCloudRequest = GM_xmlhttpRequest({
+            method: "POST",
+            url: "https://chess-api.com/v1",
+            headers: { "Content-Type": "application/json", "Accept": "application/json" },
+            data: JSON.stringify(payload),
+            timeout: 20000,
+            onload: (res) => {
+                try {
+                    if (res.status !== 200) throw new Error("Backup HTTP " + res.status);
+                    const data = JSON.parse(res.responseText || "{}");
+                    finishSFOnlineData(data, depth, finalFEN, "Backup API");
+                } catch (e) {
+                    showSFOnlineError((originalError ? originalError + "; " : "") + (e && e.message || e));
+                }
+            },
+            onerror: () => showSFOnlineError((originalError ? originalError + "; " : "") + "backup network error"),
+            ontimeout: () => showSFOnlineError((originalError ? originalError + "; " : "") + "backup timeout")
+        });
     }
 
     function analyzeSFOnline(finalFEN, depth) {
@@ -4910,48 +4967,21 @@ self.onmessage = async (ev) => {
 
         state.currentCloudRequest = GM_xmlhttpRequest({
             method: "GET", url, timeout: 20000,
-            onload: (res) => handleSFOnlineResponse(res, actualDepth, finalFEN),
-            onerror: (err) => showSFOnlineError("Network error: " + (err && (err.error || err.message) || "request failed")),
-            ontimeout: () => showSFOnlineError("Request timed out after 20 seconds"),
+            onload: (res) => {
+                try {
+                    if (Number(res.status) !== 200) throw new Error("StockfishOnline HTTP " + res.status);
+                    const data = JSON.parse(res.responseText || "{}");
+                    if (data.success !== true || !data.bestmove) {
+                        throw new Error("StockfishOnline rejected request: " + (data.error || data.message || JSON.stringify(data).slice(0, 100)));
+                    }
+                    finishSFOnlineData(data, actualDepth, finalFEN, "StockfishOnline");
+                } catch (e) {
+                    analyzeSFOnlineFallback(finalFEN, actualDepth, e && e.message || String(e));
+                }
+            },
+            onerror: () => analyzeSFOnlineFallback(finalFEN, actualDepth, "StockfishOnline network error"),
+            ontimeout: () => analyzeSFOnlineFallback(finalFEN, actualDepth, "StockfishOnline timeout")
         });
-    }
-
-    function handleSFOnlineResponse(response, depth, sentFEN) {
-        if (sentFEN && sentFEN !== state.lastSentFEN) return;
-        if (settings.engineMode !== "sfonline") return;
-        try {
-            const status = Number(response && response.status || 0);
-            const body = String(response && response.responseText || "");
-            if (status !== 200) throw new Error("HTTP " + status + (body ? ": " + body.slice(0, 120) : ""));
-            let data;
-            try { data = JSON.parse(body); }
-            catch (_) { throw new Error("Invalid JSON response: " + body.slice(0, 120)); }
-            if (!data || data.success !== true || !data.bestmove) {
-                throw new Error("API rejected request: " + (data && (data.error || data.message) || JSON.stringify(data).slice(0, 120)));
-            }
-            const bestMove = data.bestmove.split(" ")[1] || data.bestmove;
-            const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
-            const sideToMove = (sentFEN.split(" ")[1] || "w");
-            const contArr = data.continuation ? data.continuation.split(" ") : [];
-            const parsed = parseCloudResultToPVEntry({
-                move: bestMove,
-                eval: data.evaluation,
-                mate: data.mate,
-                depth,
-                continuationArr: contArr
-            }, sideToMove);
-
-            if (settings.humanMode && parsed) {
-                state.localMultiPV = { 1: parsed.entry };
-                finalizeCloudHumanMove(parsed.entry, sentFEN, depth, duration);
-                return;
-            }
-            state.isThinking = false;
-            state.lastCandidates = parsed ? buildCandidatesFromMultiPV({ 1: parsed.entry }, sentFEN, bestMove) : [];
-            processBestMove(bestMove, data.evaluation, data.mate, contArr.length ? contArr : null, null, duration, depth, true);
-
-        } catch (e) { showSFOnlineError(e && e.message ? e.message : e); return; }
-        updateUI();
     }
 
     function handleCloudResponse(response, sentFEN, depth, isRetry, wantMultiPV = 1, isAborted = () => false, setActiveReq = () => {}) {
