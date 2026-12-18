@@ -18,57 +18,16 @@ private const val EXTENSION_CLASS = "Lapp/k00byme/chessassistant/extension/Chess
 
 @Suppress("unused")
 val chessAssistantPatch = patch(
-    name = "Stockfish board assistant",
-    description = "Stockfish 19: one blue best-move arrow, numeric/mate evaluation, and original Coach Icons across analysis, bot, and online games.",
+    name = "Maia-3 board assistant",
+    description = "On-device Maia-3 human-move prediction (5M/23M/79M), configurable board visuals, and original Chess.com Coach feedback across analysis, bot, and online games.",
     default = true
 ) {
     compatibleWith(Constants.CHESS_COM_COMPATIBILITY)
     extendWith("extensions/extension.mpe")
 
     execute {
-        // Copy the Stockfish 19 runtime into the target APK as ordinary assets.
-        // The extension .mpe intentionally remains DEX-only; native code and the
-        // NNUE network are shipped by this parent .mpp patch.
-        fun copyBundledResource(bundlePath: String, apkPath: String) {
-            val loader = Class.forName(
-                "app.k00byme.chessassistant.ChessAssistantPatchKt"
-            ).classLoader
-            val input = loader.getResourceAsStream(bundlePath)
-                ?: throw IllegalStateException("Stockfish resource missing from patch bundle: $bundlePath")
-            val output = resourceFile(apkPath, false)
-            output.parentFile?.mkdirs()
-            input.use { source ->
-                output.outputStream().use { target -> source.copyTo(target) }
-            }
-            require(output.isFile && output.length() > 0L) {
-                "Could not add Stockfish resource to the APK: $apkPath"
-            }
-        }
-
-        copyBundledResource(
-            "native-stockfish/arm64-v8a/libchesswow_stockfish.so",
-            "assets/stockfish/native/arm64-v8a/libchesswow_stockfish.so"
-        )
-        copyBundledResource(
-            "native-stockfish/armeabi-v7a/libchesswow_stockfish.so",
-            "assets/stockfish/native/armeabi-v7a/libchesswow_stockfish.so"
-        )
-        copyBundledResource(
-            "native-stockfish/nn-1a298aa575a0.nnue",
-            "assets/stockfish/nn-1a298aa575a0.nnue"
-        )
-        copyBundledResource(
-            "native-stockfish/COPYING",
-            "assets/stockfish/COPYING"
-        )
-        copyBundledResource(
-            "native-stockfish/AUTHORS",
-            "assets/stockfish/AUTHORS"
-        )
-        copyBundledResource(
-            "native-stockfish/STOCKFISH-SOURCE.txt",
-            "assets/stockfish/STOCKFISH-SOURCE.txt"
-        )
+        // Maia-3 ONNX files are downloaded on demand and cached privately by the
+        // extension. The package contains only the inference runtime, not all weights.
 
         // Ship the exact SVG-derived Coach Icons artwork/color table as APK assets.
         // The extension loads only these named resources; no APK drawable guessing.
