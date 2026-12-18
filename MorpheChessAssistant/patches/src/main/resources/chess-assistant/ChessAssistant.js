@@ -44,6 +44,8 @@
     };
 
     const _pageWin = (typeof unsafeWindow !== "undefined") ? unsafeWindow : window;
+    // The Android patch is intentionally local-first: do not call third-party move APIs from the host app.
+    const IS_ANDROID_MOBILE = Boolean(window.AndroidChessBridge);
 
     function isCgSite() {
         return Boolean(document.querySelector(".round__app__board cg-board, main.round"));
@@ -1228,6 +1230,10 @@
             saveSetting("localModelId", "maia3_5m");
             try { GM_setValue(maia3MigrationKey, true); } catch (_) {}
             lsSet(maia3MigrationKey, true);
+        }
+        if (IS_ANDROID_MOBILE && settings.engineMode !== "local") {
+            settings.engineMode = "local";
+            saveSetting("engineMode", "local");
         }
         loadModelSettings(settings.localModelId || "maia3_5m");
         // Init HSL from loaded highlightColor so color picker is correct on first load
@@ -3686,50 +3692,130 @@ self.addEventListener("unhandledrejection", function(ev) {
     }
 
     // --- DOWNLOAD HELPERS ---
-    function xhrText(url, cb, errCb, progCb) {
-        GM_xmlhttpRequest({
-            method: "GET", url, timeout: 35000,
-            onprogress: (p) => {
-                if (p.lengthComputable && progCb) {
-                    const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
-                    const loadedKB = (p.loaded / 1024).toFixed(1);
-                    const totalKB = (p.total / 1024).toFixed(1);
-                    progCb(pct, `${loadedKB}/${totalKB} KB (${pct}%)`, p.loaded, p.total);
-                } else if (progCb && p.loaded) {
-                    const loadedKB = (p.loaded / 1024).toFixed(1);
-                    progCb(50, `${loadedKB} KB downloaded...`, p.loaded, 0);
+    function getCdnFallbackUrls(url) {
+        const original = String(url || "");
+        const urls = [original];
+        const add = (candidate) => {
+            if (candidate && !urls.includes(candidate)) urls.push(candidate);
+        };
+        try {
+            const parsed = new URL(original);
+            const suffix = parsed.pathname + parsed.search + parsed.hash;
+            if (parsed.hostname === "cdn.jsdelivr.net") {
+                add("https://fastly.jsdelivr.net" + suffix);
+                if (parsed.pathname.startsWith("/npm/")) {
+                    add("https://unpkg.com" + suffix.slice(4));
                 }
-            },
-            onload: (r) => {
-                if (r.status >= 400) { errCb(new Error(`HTTP ${r.status} (${url.split("/").slice(-2).join("/")})`)); return; }
-                cb(r.responseText);
-            },
-            onerror: (e) => errCb(new Error("Network error: " + url)),
-            ontimeout: () => errCb(new Error("Timeout: " + url)),
-        });
+            } else if (parsed.hostname === "fastly.jsdelivr.net") {
+                add("https://cdn.jsdelivr.net" + suffix);
+                if (parsed.pathname.startsWith("/npm/")) {
+                    add("https://unpkg.com" + suffix.slice(4));
+                }
+            } else if (parsed.hostname === "unpkg.com") {
+                const npmPath = "/npm/" + parsed.pathname.replace(/^\\/+/, "");
+                add("https://cdn.jsdelivr.net" + npmPath + parsed.search + parsed.hash);
+                add("https://fastly.jsdelivr.net" + npmPath + parsed.search + parsed.hash);
+            }
+        } catch (_) {}
+        return urls;
+    }
+
+    function xhrText(url, cb, errCb, progCb) {
+        const urls = getCdnFallbackUrls(url);
+        let index = 0;
+        let lastError = null;
+        const attempt = () => {
+            const requestUrl = urls[index++];
+            try {
+                GM_xmlhttpRequest({
+                    method: "GET", url: requestUrl, timeout: 35000,
+                    onprogress: (p) => {
+                        if (p.lengthComputable && progCb) {
+                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
+                            const loadedKB = (p.loaded / 1024).toFixed(1);
+                            const totalKB = (p.total / 1024).toFixed(1);
+                            progCb(pct, `${loadedKB}/${totalKB} KB (${pct}%)`, p.loaded, p.total);
+                        } else if (progCb && p.loaded) {
+                            const loadedKB = (p.loaded / 1024).toFixed(1);
+                            progCb(50, `${loadedKB} KB downloaded...`, p.loaded, 0);
+                        }
+                    },
+                    onload: (r) => {
+                        if (r.status >= 400 || r.status === 0) {
+                            lastError = new Error(`HTTP ${r.status} (${requestUrl.split("/").slice(-2).join("/")})`);
+                            if (index < urls.length) attempt();
+                            else if (typeof errCb === "function") errCb(lastError);
+                            return;
+                        }
+                        cb(r.responseText);
+                    },
+                    onerror: () => {
+                        lastError = new Error("Network error: " + requestUrl);
+                        if (index < urls.length) attempt();
+                        else if (typeof errCb === "function") errCb(lastError);
+                    },
+                    ontimeout: () => {
+                        lastError = new Error("Timeout: " + requestUrl);
+                        if (index < urls.length) attempt();
+                        else if (typeof errCb === "function") errCb(lastError);
+                    },
+                });
+            } catch (error) {
+                lastError = error;
+                if (index < urls.length) attempt();
+                else if (typeof errCb === "function") errCb(lastError);
+            }
+        };
+        attempt();
     }
 
     function xhrBinary(url, cb, errCb, progCb) {
-        GM_xmlhttpRequest({
-            method: "GET", url, responseType: "arraybuffer", timeout: 240000,
-            onprogress: (p) => {
-                if (p.lengthComputable && progCb) {
-                    const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
-                    const loadedMB = (p.loaded / 1048576).toFixed(2);
-                    const totalMB = (p.total / 1048576).toFixed(2);
-                    progCb(pct, `${loadedMB}/${totalMB} MB (${pct}%)`, p.loaded, p.total);
-                } else if (progCb && p.loaded) {
-                    const loadedMB = (p.loaded / 1048576).toFixed(2);
-                    progCb(50, `${loadedMB} MB downloaded...`, p.loaded, 0);
-                }
-            },
-            onload: (r) => {
-                if (r.status >= 400) { errCb(new Error(`HTTP ${r.status}`)); return; }
-                cb(new Uint8Array(r.response));
-            },
-            onerror: (e) => errCb(new Error("Download failed: " + url)),
-            ontimeout: () => errCb(new Error("Download timed out: " + url)),
-        });
+        const urls = getCdnFallbackUrls(url);
+        let index = 0;
+        let lastError = null;
+        const attempt = () => {
+            const requestUrl = urls[index++];
+            try {
+                GM_xmlhttpRequest({
+                    method: "GET", url: requestUrl, responseType: "arraybuffer", timeout: 240000,
+                    onprogress: (p) => {
+                        if (p.lengthComputable && progCb) {
+                            const pct = Math.min(100, Math.max(0, Math.round((p.loaded / p.total) * 100)));
+                            const loadedMB = (p.loaded / 1048576).toFixed(2);
+                            const totalMB = (p.total / 1048576).toFixed(2);
+                            progCb(pct, `${loadedMB}/${totalMB} MB (${pct}%)`, p.loaded, p.total);
+                        } else if (progCb && p.loaded) {
+                            const loadedMB = (p.loaded / 1048576).toFixed(2);
+                            progCb(50, `${loadedMB} MB downloaded...`, p.loaded, 0);
+                        }
+                    },
+                    onload: (r) => {
+                        if (r.status >= 400 || r.status === 0 || !r.response) {
+                            lastError = new Error(`HTTP ${r.status || 0} while downloading ${requestUrl.split("/").slice(-2).join("/")}`);
+                            if (index < urls.length) attempt();
+                            else if (typeof errCb === "function") errCb(lastError);
+                            return;
+                        }
+                        cb(new Uint8Array(r.response));
+                    },
+                    onerror: () => {
+                        lastError = new Error("Download failed: " + requestUrl);
+                        if (index < urls.length) attempt();
+                        else if (typeof errCb === "function") errCb(lastError);
+                    },
+                    ontimeout: () => {
+                        lastError = new Error("Download timed out: " + requestUrl);
+                        if (index < urls.length) attempt();
+                        else if (typeof errCb === "function") errCb(lastError);
+                    },
+                });
+            } catch (error) {
+                lastError = error;
+                if (index < urls.length) attempt();
+                else if (typeof errCb === "function") errCb(lastError);
+            }
+        };
+        attempt();
     }
 
     function updateProgressUI(pct, phaseText, detailText) {
@@ -10318,6 +10404,12 @@ function applyMenuPosition() {
             selMenuPos: shadow.getElementById("selMenuPos")
         };
 
+        if (IS_ANDROID_MOBILE) {
+            if (state.ui.segCloud) state.ui.segCloud.style.display = "none";
+            if (state.ui.segSFOnline) state.ui.segSFOnline.style.display = "none";
+            if (state.ui.rowAutoFallback) state.ui.rowAutoFallback.style.display = "none";
+        }
+
         applyMenuPosition();
         applyTallyPositionAndSize();
         applyTheme();
@@ -10335,7 +10427,8 @@ function applyMenuPosition() {
         }
 
         // MODE SWITCHER
-        const setMode = (m) => {
+        const setMode = (requestedMode) => {
+            const m = IS_ANDROID_MOBILE && requestedMode !== "local" ? "local" : requestedMode;
             saveSetting("engineMode", m);
             state.ui.segCloud.classList.toggle("active", m === "cloud");
             state.ui.segSFOnline.classList.toggle("active", m === "sfonline");
