@@ -26,8 +26,16 @@ val chessAssistantPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        // Maia-3 ONNX files are downloaded on demand and cached privately by the
-        // extension. The package contains only the inference runtime, not all weights.
+        // Maia-3 ONNX weights are downloaded on demand. The ONNX Runtime native
+        // bridge and core are packaged for the Android ABIs supported by this patch.
+        listOf("arm64-v8a", "armeabi-v7a").forEach { abi ->
+            listOf("libonnxruntime.so", "libonnxruntime4j_jni.so").forEach { library ->
+                copyBundledResource(
+                    "onnxruntime/$abi/$library",
+                    "lib/$abi/$library"
+                )
+            }
+        }
 
         // Ship the exact SVG-derived Coach Icons artwork/color table as APK assets.
         // The extension loads only these named resources; no APK drawable guessing.
