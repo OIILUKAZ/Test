@@ -84,9 +84,6 @@ val chessAssistantPatch = patch(
             )
         }
 
-        // Chess.com native theme/customization screen: show the movable settings bubble while this Activity is open.
-        hookActivity("Lcom/chess/features/more/themes/settings/ThemeSettingsActivity;")
-
         // Play against bots.
         hookActivity("Lcom/chess/features/versusbots/game/BotGameActivityV2;")
 
