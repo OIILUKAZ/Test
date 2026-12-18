@@ -171,7 +171,7 @@ final class Maia3Engine {
                         options.setIntraOpNumThreads(Math.max(1,
                                 Math.min(2, Runtime.getRuntime().availableProcessors() - 1)));
                         options.setInterOpNumThreads(1);
-                        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC);
+                        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT);
                         session = env.createSession(modelFile.getAbsolutePath(), options);
                     } finally {
                         options.close();
@@ -225,7 +225,7 @@ final class Maia3Engine {
             connection = (HttpURLConnection) url.openConnection();
             connection.setInstanceFollowRedirects(true);
             connection.setConnectTimeout(25000);
-            connection.setReadTimeout(60000);
+            connection.setReadTimeout(120000);
             connection.setRequestProperty("User-Agent", "ChessAssistant-Maia3/1.0");
             connection.setRequestProperty("Accept", "application/octet-stream");
             int code = connection.getResponseCode();
@@ -267,7 +267,7 @@ final class Maia3Engine {
         if (context == null) throw new IllegalArgumentException("Contexto ausente");
         String wanted = normalizeModelId(modelId);
         initializeAsync(context, wanted);
-        long deadline = SystemClock.elapsedRealtime() + 90000L;
+        long deadline = SystemClock.elapsedRealtime() + 300000L;
         while (!isReady(wanted) && SystemClock.elapsedRealtime() < deadline) {
             if (Thread.currentThread().isInterrupted()) {
                 throw new InterruptedException("análise Maia-3 cancelada");
