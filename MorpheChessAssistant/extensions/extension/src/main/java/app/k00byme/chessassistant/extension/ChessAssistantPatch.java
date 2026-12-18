@@ -81,7 +81,6 @@ public final class ChessAssistantPatch {
     private static final String CHESS_API_HOST = "chess-api.com";
     private static final String CHESS_API_PATH = "/v1";
     private static final String CHESS_API_URL = "https://chess-api.com/v1";
-    private static final String STOCKFISH_URL = "https://stockfish.online/api/s/v2.php";
     private static final String LICHESS_CLOUD_EVAL_URL = "https://lichess.org/api/cloud-eval";
     private static final long CLOUD_REQUEST_INTERVAL_MS = 1100L;
     private static volatile long lastCloudRequestElapsedRealtime;
@@ -443,9 +442,9 @@ public final class ChessAssistantPatch {
                 || "com.chess.realchess.ui.game.RealGameActivity".equals(activityName);
         if (!supported) return;
 
-        // Prepare the local Stockfish 19 engine away from the UI thread. If native
-        // loading or NNUE extraction fails, the existing remote provider path remains.
-        LocalStockfishEngine.initializeAsync(activity.getApplicationContext());
+        // Download/load only the selected Maia-3 model. Model files are cached privately.
+        BoardAppearanceSettings.Settings appearanceSettings = BoardAppearanceSettings.load(activity);
+        Maia3Engine.initializeAsync(activity.getApplicationContext(), appearanceSettings.maiaModel);
 
         // onCreate is hooked before the app creates its content view, so defer installation.
         MAIN.postDelayed(() -> {
@@ -675,7 +674,7 @@ public final class ChessAssistantPatch {
             final String coachClass = CoachIcons.normalize(classification);
             if (coachClass.isEmpty() || !isAlgebraicSquare(destinationSquare)) return;
             MAIN.post(() -> {
-                // Native Chess.com classifications win over the Stockfish fallback.
+                // Native Chess.com classifications remain authoritative.
                 // Unknown native values are ignored before they can suppress a valid fallback.
                 if (nativeFeedbackIsOfficial && !authoritative) return;
                 if (closed || !isAttachedToWindow()) return;
@@ -749,6 +748,7 @@ public final class ChessAssistantPatch {
             update.putExtra("appearance_player_color", appearance.playerArrowColor);
             update.putExtra("appearance_opponent_color", appearance.opponentArrowColor);
             update.putExtra("appearance_destination_color", appearance.destinationColor);
+            update.putExtra("appearance_destination_mode", appearance.destinationMode);
             update.putExtra("appearance_width_percent", appearance.widthPercent);
             update.putExtra("appearance_opacity_percent", appearance.opacityPercent);
             update.putExtra("appearance_arrow_style", appearance.arrowStyle);
@@ -856,7 +856,8 @@ public final class ChessAssistantPatch {
         private EngineResult copyEngineResult(EngineResult result) {
             if (result == null) return null;
             return new EngineResult(result.bestMove, result.evaluation, result.mate, result.error,
-                    result.candidates == null ? new CandidateMove[0] : result.candidates.clone());
+                    result.candidates == null ? new CandidateMove[0] : result.candidates.clone(),
+                    result.confidence);
         }
         private void rememberCoachTransition(String beforeFen, String afterFen) {
             pendingCoachMove = null;
@@ -922,7 +923,7 @@ public final class ChessAssistantPatch {
             return cls;
         }
         /**
-         * Deterministic Stockfish-based class for the currently suggested best move.
+         * Deterministic Legacy heuristic for engine-scored candidates (unused by Maia-3).
          * Chess.com's native played-move feedback remains authoritative when available.
          */
         private static String classifySuggestedMove(String fen, EngineResult result) {
@@ -989,10 +990,16 @@ public final class ChessAssistantPatch {
             requestedFen = fen;
             requestInFlight = true;
             final long requestId = ++requestSequence;
-            setStatus("Buscando a melhor linha rapidamente…");
+            setStatus("Consultando previsão Maia-3…");
             try {
                 analysisTask = worker.submit(() -> {
-                    EngineResult result = fetchAnalysis(fen, partial -> {
+                    Activity activity = activityRef.get();
+                    Context appContext = activity == null
+                            ? getContext().getApplicationContext()
+                            : activity.getApplicationContext();
+                    String selectedModel = BoardAppearanceSettings.load(appContext).maiaModel;
+                    Maia3Engine.initializeAsync(appContext, selectedModel);
+                    EngineResult result = fetchAnalysis(appContext, fen, selectedModel, partial -> {
                         if (Thread.currentThread().isInterrupted() || requestId != requestSequence) return;
                         MAIN.post(() -> {
                             if (requestId != requestSequence || closed || !isAttachedToWindow()
@@ -1052,34 +1059,26 @@ public final class ChessAssistantPatch {
         private void applyEngineResult(String fen, EngineResult result, boolean completed) {
             if (result == null || result.error != null || !fen.equals(activeFen)) return;
 
-            // Merge progressive updates, then keep exactly the top-ranked line.
-            EngineResult previous = new EngineResult(
-                    bestMove, evaluation, mate, null, candidates);
-            EngineResult combined = combineCandidateResults(result, previous, ENGINE_VARIANTS);
-            if (combined != null && combined.error == null && combined.candidates.length > 0) {
-                result = combined;
-            }
+            // Maia-3 produces a human-move policy prediction, not an engine best line.
 
             bestMove = result.candidates != null && result.candidates.length > 0
                     ? result.candidates[0].move : result.bestMove;
             evaluation = result.evaluation;
             mate = result.mate;
-            suggestedFeedbackClass = classifySuggestedMove(fen, result);
+            suggestedFeedbackClass = "";
             candidates = result.candidates == null || result.candidates.length == 0
                     ? new CandidateMove[0] : new CandidateMove[]{result.candidates[0]};
             specialMove = "";
             drawing.setSpecialMove(specialMove);
-            updateCoachFromCurrentAnalysis(fen, result, completed);
+            // Actual move classifications are supplied by Chess.com's native callback.
             lastEngineResult = copyEngineResult(result);
             lastEngineFen = fen;
 
-            String evalText = result.mate != 0
-                    ? "Mate em " + result.mate
-                    : String.format(java.util.Locale.US, "%+.2f", result.evaluation);
-            String mode = candidates.length > 0 ? "1 melhor lance" : "Aguardando melhor lance";
-            int actualDepth = candidates.length > 0 ? candidates[0].depth : LOCAL_ENGINE_DEPTH;
-            analysisSummary = "STOCKFISH 19  •  profundidade " + actualDepth
-                    + "\nAvaliação: " + evalText
+            String confidenceText = String.format(java.util.Locale.US, "%.1f%%",
+                    Math.max(0.0, Math.min(1.0, result.confidence)) * 100.0);
+            String mode = candidates.length > 0 ? "Previsão de jogada humana" : "Aguardando previsão";
+            analysisSummary = "MAIA-3 " + Maia3Engine.getActiveModelLabel()
+                    + "\nProbabilidade da jogada prevista: " + confidenceText
                     + "\n" + mode;
             setStatus(analysisSummary);
             drawing.setEngine(candidates, evaluation, mate, isBoardFlipped(boardView),
@@ -1098,8 +1097,8 @@ public final class ChessAssistantPatch {
          * a tactical sacrifice, a decisive continuation, or a forced mate.
          */
         private boolean shouldRequestSpecialAnalysis(String fen, CandidateMove[] normal) {
-            // The deep search starts with the first fast line and runs independently.
-            return isFen(fen) && normal != null && normal.length > 0;
+            // Maia-3 is a human-move predictor, not a tactical search engine.
+            return false;
         }
 
         private void requestSpecialAnalysis(final String fen, final CandidateMove[] normal) {
@@ -1590,111 +1589,41 @@ public final class ChessAssistantPatch {
 
 
 
-    private static EngineResult fetchLocalStockfish(String fen, int depth, int variants,
-                                                    long timeoutMs,
-                                                    CandidateUpdateListener listener) {
+    private static EngineResult fetchAnalysis(Context context, String fen, String modelId,
+                                              CandidateUpdateListener listener) {
+        if (context == null) return EngineResult.error("contexto ausente para Maia-3");
+        if (!isFen(fen)) return EngineResult.error("FEN inválida para Maia-3");
         try {
-            final boolean whiteToMove = fen.trim().split("\\s+")[1].equals("w");
-            LocalStockfishEngine.Analysis analysis = LocalStockfishEngine.analyze(
-                    fen, depth, variants, timeoutMs,
-                    partial -> {
-                        EngineResult snapshot = fromLocalStockfish(fen, partial, whiteToMove, variants);
-                        if (snapshot != null && snapshot.error == null
-                                && snapshot.candidates.length > 0 && listener != null) {
-                            notifyCandidateUpdate(listener, snapshot);
-                        }
-                    });
-
-            EngineResult result = fromLocalStockfish(fen, analysis, whiteToMove, variants);
-            if (result == null || result.error != null || result.candidates.length == 0) {
-                return EngineResult.error("Stockfish local não retornou variantes válidas");
+            Maia3Engine.Analysis analysis = Maia3Engine.analyze(
+                    context, fen, modelId, 1500, 1500);
+            if (analysis == null || !isUciMove(analysis.bestMove)) {
+                return EngineResult.error("Maia-3 não retornou uma previsão legal");
             }
-            if (!analysis.complete) {
-                return EngineResult.error("Stockfish local atingiu o limite antes de concluir a busca");
-            }
-
-            if (depth == LOCAL_ENGINE_DEPTH && variants == ENGINE_VARIANTS) {
-                cacheAnalysis(fen, result);
-            }
+            boolean whiteToMove = "w".equals(fen.trim().split("\\s+")[1]);
+            CandidateMove candidate = new CandidateMove(
+                    analysis.bestMove, analysis.evaluationWhite * 3.5, 0, 1,
+                    whiteToMove, "Maia-3", "");
+            EngineResult result = new EngineResult(
+                    analysis.bestMove, analysis.evaluationWhite * 3.5, 0, null,
+                    new CandidateMove[]{candidate}, analysis.confidence);
             if (listener != null) notifyCandidateUpdate(listener, result);
             return result;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return EngineResult.error("análise local cancelada");
+            return EngineResult.error("análise Maia-3 cancelada");
         } catch (Throwable error) {
             String message = error.getMessage();
             if (message == null || message.trim().isEmpty()) {
                 message = error.getClass().getSimpleName();
             }
-            if (message.length() > 90) message = message.substring(0, 90);
-            return EngineResult.error("Stockfish local: " + message);
+            if (message.length() > 120) message = message.substring(0, 120);
+            return EngineResult.error("Maia-3: " + message);
         }
-    }
-
-    private static EngineResult fromLocalStockfish(String fen,
-                                                   LocalStockfishEngine.Analysis analysis,
-                                                   boolean whiteToMove, int variants) {
-        if (analysis == null || analysis.lines == null || analysis.lines.isEmpty()) {
-            return EngineResult.error("Stockfish local sem linhas");
-        }
-        ArrayList<CandidateMove> moves = new ArrayList<>();
-        for (LocalStockfishEngine.Line line : analysis.lines) {
-            if (line == null || !isUciMove(line.move)) continue;
-            String predictedReply = line.principalVariation.size() > 1
-                    ? line.principalVariation.get(1) : "";
-            if (!isUciMove(predictedReply)) predictedReply = "";
-            moves.add(new CandidateMove(line.move, line.evaluationWhite, line.mateWhite,
-                    line.depth, whiteToMove, "", predictedReply));
-        }
-        if (moves.isEmpty()) return EngineResult.error("Stockfish local sem jogadas válidas");
-
-        CandidateMove best = moves.get(0);
-        String bestMove = analysis.bestMove == null || analysis.bestMove.isEmpty()
-                ? best.move : analysis.bestMove;
-        EngineResult raw = new EngineResult(bestMove, best.evaluation, best.mate, null,
-                moves.toArray(new CandidateMove[0]));
-        return combineCandidateResults(raw, null, Math.max(1, variants));
     }
 
     private static EngineResult fetchSpecialAnalysis(String fen) {
-        // Reuse the in-process engine for the deeper purple pass; this is serialized
-        // behind the regular search and does not create another network dependency.
-        if (LocalStockfishEngine.isReady()) {
-            EngineResult local = fetchLocalStockfish(
-                    fen, LOCAL_SPECIAL_ENGINE_DEPTH, LOCAL_SPECIAL_ENGINE_VARIANTS,
-                    SPECIAL_ENGINE_TIMEOUT_MS, null);
-            if (local != null && local.error == null && local.candidates.length > 0) {
-                return local;
-            }
-            if (Thread.currentThread().isInterrupted()) {
-                return EngineResult.error("análise profunda cancelada");
-            }
-        }
-
-        // Remote fallback for unsupported ABIs or a native-engine failure.
-        EngineResult result = fetchChessApi(
-                fen,
-                SPECIAL_ENGINE_DEPTH,
-                SPECIAL_ENGINE_VARIANTS,
-                SPECIAL_ENGINE_MAX_THINKING_TIME_MS,
-                SPECIAL_ENGINE_TIMEOUT_MS,
-                true
-        );
-        if (result.error != null || result.candidates.length == 0) {
-            result = fetchChessApiHttp(
-                    fen,
-                    SPECIAL_ENGINE_DEPTH,
-                    SPECIAL_ENGINE_VARIANTS,
-                    SPECIAL_ENGINE_MAX_THINKING_TIME_MS
-            );
-        }
-        if (result.error != null) return result;
-        if (result.candidates.length == 0) {
-            return EngineResult.error("a análise profunda não retornou uma linha válida");
-        }
-        return result;
+        return EngineResult.error("Maia-3 não executa busca tática profunda");
     }
-
 
     private static SpecialFinding findSpecialFinding(String fen, CandidateMove[] normal,
                                                      EngineResult deep) {
@@ -2827,67 +2756,6 @@ public final class ChessAssistantPatch {
         return move != null && move.matches("(?i)^[a-h][1-8][a-h][1-8][qrbn]?$");
     }
 
-    private static EngineResult fetchStockfish(String fen) {
-        HttpURLConnection connection = null;
-        try {
-            String query = "fen=" + URLEncoder.encode(fen, "UTF-8")
-                    + "&depth=" + ENGINE_DEPTH;
-            URL url = new URL(STOCKFISH_URL + "?" + query);
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(2200);
-            connection.setReadTimeout(2800);
-            connection.setRequestProperty("Accept", "application/json");
-            connection.setRequestProperty("User-Agent", "ChessAssistant-Morphe/2.0");
-
-            int code = connection.getResponseCode();
-            InputStream stream = code >= 200 && code < 300
-                    ? connection.getInputStream() : connection.getErrorStream();
-            if (stream == null) return EngineResult.error("Stockfish Online HTTP " + code);
-
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) body.append(line);
-            }
-
-            if (code < 200 || code >= 300) {
-                return EngineResult.error("Stockfish Online HTTP " + code + ": " + body);
-            }
-
-            JSONObject json = new JSONObject(body.toString());
-            if (!json.optBoolean("success", false)) {
-                return EngineResult.error("Stockfish Online: "
-                        + readServiceError(json, "o serviço recusou a posição"));
-            }
-
-            String bestMoveField = json.optString("bestmove", "");
-            Matcher moveMatcher = Pattern.compile(
-                    "bestmove\\s+([a-h][1-8][a-h][1-8][qrbn]?)"
-            ).matcher(bestMoveField);
-            String move = moveMatcher.find() ? moveMatcher.group(1) : "";
-
-            int mateIn = 0;
-            Object mateValue = json.opt("mate");
-            if (mateValue instanceof Number) mateIn = ((Number) mateValue).intValue();
-
-            double eval = json.optDouble("evaluation", 0.0);
-            if (move.isEmpty()) {
-                return EngineResult.error(json.optString("data",
-                        "Stockfish Online não retornou uma jogada válida"));
-            }
-            return new EngineResult(move, eval, mateIn, null);
-        } catch (Exception ex) {
-            String message = ex.getMessage();
-            if (message == null || message.trim().isEmpty()) message = "falha de conexão";
-            if (message.length() > 90) message = message.substring(0, 90);
-            return EngineResult.error(message);
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
     private static final class CandidateMove {
         final String move;
         final double evaluation;
@@ -2943,18 +2811,25 @@ public final class ChessAssistantPatch {
         final int mate;
         final String error;
         final CandidateMove[] candidates;
+        final double confidence;
 
         EngineResult(String bestMove, double evaluation, int mate, String error) {
-            this(bestMove, evaluation, mate, error, new CandidateMove[0]);
+            this(bestMove, evaluation, mate, error, new CandidateMove[0], 0.0);
         }
 
         EngineResult(String bestMove, double evaluation, int mate, String error,
                      CandidateMove[] candidates) {
+            this(bestMove, evaluation, mate, error, candidates, 0.0);
+        }
+
+        EngineResult(String bestMove, double evaluation, int mate, String error,
+                     CandidateMove[] candidates, double confidence) {
             this.bestMove = bestMove;
             this.evaluation = evaluation;
             this.mate = mate;
             this.error = error;
             this.candidates = candidates == null ? new CandidateMove[0] : candidates;
+            this.confidence = Math.max(0.0, Math.min(1.0, confidence));
         }
 
         static EngineResult error(String error) {
@@ -3103,9 +2978,8 @@ public final class ChessAssistantPatch {
             }
             boolean feedbackAlreadyMarksBestSquare = !nativeFeedbackSquare.isEmpty()
                     && nativeFeedbackSquare.equals(predictedCoachSquare);
-            if (!feedbackAlreadyMarksBestSquare) {
-                drawPredictedCoachMarker(canvas, left, top, square, appearance);
-            }
+            // The Maia policy prediction is not a Coach quality classification.
+            // Keep only Chess.com's native played-move feedback icon.
             drawNativeFeedbackMarker(canvas, left, top, square, appearance);
         }
 
@@ -3140,11 +3014,22 @@ public final class ChessAssistantPatch {
 
             // Destination highlight is independent of the feedback icon.
             if (appearance.showDestination) {
-                coachTintPaint.setStyle(Paint.Style.FILL);
                 coachTintPaint.setColor(appearance.destinationColor);
-                coachTintPaint.setAlpha(110);
-                canvas.drawRect(cellLeft, cellTop, cellLeft + square, cellTop + square,
-                        coachTintPaint);
+                if (appearance.destinationMode == BoardAppearanceSettings.Settings.DESTINATION_OUTLINE) {
+                    coachTintPaint.setStyle(Paint.Style.STROKE);
+                    coachTintPaint.setStrokeWidth(Math.max(dp(getContext(), 2), square * 0.055f));
+                    coachTintPaint.setAlpha(235);
+                    float inset = coachTintPaint.getStrokeWidth() / 2.0f;
+                    canvas.drawRect(cellLeft + inset, cellTop + inset,
+                            cellLeft + square - inset, cellTop + square - inset, coachTintPaint);
+                } else {
+                    coachTintPaint.setStyle(Paint.Style.FILL);
+                    coachTintPaint.setAlpha(110);
+                    canvas.drawRect(cellLeft, cellTop, cellLeft + square, cellTop + square,
+                            coachTintPaint);
+                }
+                coachTintPaint.setAlpha(255);
+                coachTintPaint.setStyle(Paint.Style.FILL);
             }
 
             CoachIcons.Definition definition = CoachIcons.definition(classification);
