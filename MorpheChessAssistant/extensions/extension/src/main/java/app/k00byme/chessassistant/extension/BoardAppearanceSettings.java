@@ -68,6 +68,10 @@ final class BoardAppearanceSettings {
         int widthPercent = 28;
         int opacityPercent = 84;
         int arrowStyle = STYLE_ROUNDED;
+        static final int DESTINATION_FILL = 0;
+        static final int DESTINATION_OUTLINE = 1;
+        int destinationMode = DESTINATION_FILL;
+        String maiaModel = "maia3_5m";
 
         Settings copy() {
             Settings copy = new Settings();
@@ -80,6 +84,8 @@ final class BoardAppearanceSettings {
             copy.widthPercent = widthPercent;
             copy.opacityPercent = opacityPercent;
             copy.arrowStyle = arrowStyle;
+            copy.destinationMode = destinationMode;
+            copy.maiaModel = maiaModel;
             return copy;
         }
     }
@@ -104,6 +110,10 @@ final class BoardAppearanceSettings {
                 s.opacityPercent = clamp(p.getInt("opacity_percent", 84), 10, 100);
                 s.arrowStyle = clamp(p.getInt("arrow_style", STYLE_ROUNDED),
                         STYLE_ROUNDED, STYLE_SHARP);
+                s.destinationMode = clamp(p.getInt("destination_mode", Settings.DESTINATION_FILL),
+                        Settings.DESTINATION_FILL, Settings.DESTINATION_OUTLINE);
+                s.maiaModel = Maia3Engine.normalizeModelId(
+                        p.getString("maia_model", "maia3_5m"));
                 cached = s;
             }
             return cached.copy();
@@ -122,6 +132,8 @@ final class BoardAppearanceSettings {
                 .putInt("width_percent", s.widthPercent)
                 .putInt("opacity_percent", s.opacityPercent)
                 .putInt("arrow_style", s.arrowStyle)
+                .putInt("destination_mode", s.destinationMode)
+                .putString("maia_model", Maia3Engine.normalizeModelId(s.maiaModel))
                 .apply();
         cached = s.copy();
     }
@@ -175,66 +187,48 @@ final class BoardAppearanceSettings {
         } catch (Throwable ignored) {
             decor = null;
         }
+
+        // The bubble exists only while the native theme menu's "Piece sounds" row
+        // is visible. It is not installed on gameplay screens or other settings pages.
         View anchor = decor == null ? null : findPieceSoundsAnchor(decor, overlay);
+        Rect bounds = null;
         if (anchor == null || !anchor.isShown() || anchor.getWidth() <= 0) {
-            Rect semanticBounds = decor == null ? null : findPieceSoundsAccessibilityBounds(decor);
-            if (semanticBounds == null || semanticBounds.isEmpty()) {
+            bounds = decor == null ? null : findPieceSoundsAccessibilityBounds(decor);
+            if (bounds == null || bounds.isEmpty()) {
                 if (existing != null) existing.setVisibility(View.GONE);
                 return existing;
             }
-            if (existing == null || existing.getParent() != overlay) {
-                detach(existing);
-                existing = createMenuEntry(activity, decor, onClick);
-                overlay.addView(existing);
-            }
-            int[] overlayLocation = new int[2];
-            overlay.getLocationOnScreen(overlayLocation);
-            int width = Math.max(dp(activity, 180), semanticBounds.width());
-            int height = Math.max(dp(activity, 44), semanticBounds.height());
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height);
-            params.leftMargin = Math.max(0, semanticBounds.left - overlayLocation[0]);
-            params.topMargin = Math.max(0, semanticBounds.bottom - overlayLocation[1]);
-            existing.setLayoutParams(params);
-            existing.setVisibility(View.VISIBLE);
-            existing.bringToFront();
-            return existing;
         }
 
-        LinearLayout verticalParent = findVerticalParent(anchor);
-        if (verticalParent != null) {
-            if (existing == null || existing.getParent() != verticalParent) {
-                detach(existing);
-                TextView entry = createMenuEntry(activity, anchor, onClick);
-                View row = directChildOf(verticalParent, anchor);
-                int index = row == null ? verticalParent.getChildCount() - 1
-                        : verticalParent.indexOfChild(row);
-                LinearLayout.LayoutParams lp = matchingParams(row);
-                verticalParent.addView(entry, Math.max(0, index + 1), lp);
-                existing = entry;
-            } else {
-                existing.setVisibility(View.VISIBLE);
-                existing.setOnClickListener(v -> onClick.run());
-            }
-            return existing;
-        }
-
-        // Fallback for non-LinearLayout menu containers: place a row directly below
-        // the native sound option without intercepting any other menu controls.
         if (existing == null || existing.getParent() != overlay) {
             detach(existing);
             existing = createMenuEntry(activity, anchor, onClick);
             overlay.addView(existing);
+        } else {
+            existing.setOnClickListener(v -> onClick.run());
         }
-        int[] a = new int[2];
-        int[] o = new int[2];
-        anchor.getLocationOnScreen(a);
-        overlay.getLocationOnScreen(o);
-        int width = Math.max(dp(activity, 180), anchor.getWidth());
-        int height = Math.max(dp(activity, 44), anchor.getHeight());
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, height);
-        lp.leftMargin = Math.max(0, a[0] - o[0]);
-        lp.topMargin = Math.max(0, a[1] - o[1] + anchor.getHeight());
-        existing.setLayoutParams(lp);
+
+        int[] overlayLocation = new int[2];
+        overlay.getLocationOnScreen(overlayLocation);
+        int size = dp(activity, 44);
+        int left;
+        int top;
+        if (anchor != null && anchor.isShown() && anchor.getWidth() > 0) {
+            int[] location = new int[2];
+            anchor.getLocationOnScreen(location);
+            left = location[0] - overlayLocation[0] + anchor.getWidth() - size - dp(activity, 8);
+            top = location[1] - overlayLocation[1] + (anchor.getHeight() - size) / 2;
+        } else {
+            left = bounds.right - overlayLocation[0] - size - dp(activity, 8);
+            top = (bounds.top + bounds.bottom) / 2 - overlayLocation[1] - size / 2;
+        }
+        left = Math.max(dp(activity, 4), Math.min(left, Math.max(dp(activity, 4), overlay.getWidth() - size - dp(activity, 4))));
+        top = Math.max(dp(activity, 4), Math.min(top, Math.max(dp(activity, 4), overlay.getHeight() - size - dp(activity, 4))));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(size, size);
+        params.leftMargin = left;
+        params.topMargin = top;
+        existing.setLayoutParams(params);
         existing.setVisibility(View.VISIBLE);
         existing.bringToFront();
         return existing;
@@ -242,45 +236,22 @@ final class BoardAppearanceSettings {
 
     private static TextView createMenuEntry(Context context, View anchor, Runnable onClick) {
         TextView entry = new TextView(context);
-        entry.setText("Aparência do assistente");
-        entry.setGravity(Gravity.CENTER_VERTICAL);
-        entry.setPadding(dp(context, 16), dp(context, 11), dp(context, 16), dp(context, 11));
-        entry.setTextSize(14);
-        entry.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        entry.setTextColor(anchor instanceof TextView
-                ? ((TextView) anchor).getCurrentTextColor() : 0xFFFFFFFF);
-        entry.setMinHeight(dp(context, 44));
+        entry.setText("✦");
+        entry.setTextSize(22);
+        entry.setGravity(Gravity.CENTER);
+        entry.setPadding(0, 0, 0, 0);
+        entry.setTextColor(Color.WHITE);
+        entry.setContentDescription("Aparência do assistente");
         entry.setClickable(true);
         entry.setFocusable(true);
-        try {
-            android.util.TypedValue value = new android.util.TypedValue();
-            if (context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground,
-                    value, true) && value.resourceId != 0) {
-                entry.setBackgroundResource(value.resourceId);
-            }
-        } catch (Throwable ignored) {}
+        entry.setElevation(dp(context, 8));
+        GradientDrawable bubble = new GradientDrawable();
+        bubble.setShape(GradientDrawable.OVAL);
+        bubble.setColor(0xFF6750A4);
+        bubble.setStroke(dp(context, 2), 0xFFE6DDFF);
+        entry.setBackground(bubble);
         entry.setOnClickListener(v -> onClick.run());
         return entry;
-    }
-
-    private static LinearLayout.LayoutParams matchingParams(View row) {
-        int height = ViewGroup.LayoutParams.WRAP_CONTENT;
-        int left = 0, top = 0, right = 0, bottom = 0;
-        if (row != null && row.getLayoutParams() != null) {
-            ViewGroup.LayoutParams old = row.getLayoutParams();
-            if (old.height > 0) height = old.height;
-            if (old instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) old;
-                left = margins.leftMargin;
-                top = margins.topMargin;
-                right = margins.rightMargin;
-                bottom = margins.bottomMargin;
-            }
-        }
-        LinearLayout.LayoutParams result =
-                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height);
-        result.setMargins(left, top, right, bottom);
-        return result;
     }
 
     private static LinearLayout findVerticalParent(View anchor) {
@@ -425,6 +396,41 @@ final class BoardAppearanceSettings {
         subtitleParams.topMargin = dp(activity, 4);
         root.addView(subtitle, subtitleParams);
 
+        TextView modelHeading = sectionLabel(activity, "Modelo Maia-3");
+        LinearLayout.LayoutParams modelHeadingParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        modelHeadingParams.topMargin = dp(activity, 14);
+        root.addView(modelHeading, modelHeadingParams);
+
+        RadioGroup modelChoices = new RadioGroup(activity);
+        modelChoices.setOrientation(RadioGroup.VERTICAL);
+        String[] modelIds = {"maia3_5m", "maia3_23m", "maia3_79m"};
+        for (int i = 0; i < modelIds.length; i++) {
+            RadioButton option = new RadioButton(activity);
+            option.setId(500 + i);
+            option.setText(Maia3Engine.getModelLabel(modelIds[i]));
+            option.setTextColor(Color.WHITE);
+            modelChoices.addView(option);
+        }
+        int selectedModelIndex = 0;
+        for (int i = 0; i < modelIds.length; i++) {
+            if (modelIds[i].equals(settings.maiaModel)) selectedModelIndex = i;
+        }
+        modelChoices.check(500 + selectedModelIndex);
+        modelChoices.setOnCheckedChangeListener((group, checkedId) -> {
+            int index = checkedId - 500;
+            if (index >= 0 && index < modelIds.length) {
+                settings.maiaModel = modelIds[index];
+                save(activity, settings);
+            }
+        });
+        root.addView(modelChoices);
+
+        TextView modelNote = sectionLabel(activity,
+                "O modelo escolhido é baixado e mantido em cache ao abrir uma partida/análise. O 79M usa mais memória.");
+        modelNote.setTextSize(11);
+        root.addView(modelNote);
+
         BoardPreview preview = new BoardPreview(activity, settings);
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
                 dp(activity, 216), dp(activity, 216));
@@ -444,6 +450,30 @@ final class BoardAppearanceSettings {
                 value -> { settings.showDestination = value; changed(activity, settings, preview, onChanged); });
         addSwitch(controls, activity, "Mostrar ícones de feedback", settings.showFeedbackIcons,
                 value -> { settings.showFeedbackIcons = value; changed(activity, settings, preview, onChanged); });
+
+        TextView destinationStyleLabel = sectionLabel(activity, "Estilo do destaque da casa");
+        controls.addView(destinationStyleLabel);
+        RadioGroup destinationStyles = new RadioGroup(activity);
+        destinationStyles.setOrientation(RadioGroup.VERTICAL);
+        RadioButton fillOption = new RadioButton(activity);
+        fillOption.setId(700);
+        fillOption.setText("Preencher o quadrado");
+        fillOption.setTextColor(Color.WHITE);
+        destinationStyles.addView(fillOption);
+        RadioButton outlineOption = new RadioButton(activity);
+        outlineOption.setId(701);
+        outlineOption.setText("Contornar as bordas");
+        outlineOption.setTextColor(Color.WHITE);
+        destinationStyles.addView(outlineOption);
+        destinationStyles.check(settings.destinationMode == Settings.DESTINATION_OUTLINE ? 701 : 700);
+        destinationStyles.setOnCheckedChangeListener((group, checkedId) -> {
+            if (checkedId == 700 || checkedId == 701) {
+                settings.destinationMode = checkedId == 701
+                        ? Settings.DESTINATION_OUTLINE : Settings.DESTINATION_FILL;
+                changed(activity, settings, preview, onChanged);
+            }
+        });
+        controls.addView(destinationStyles);
 
         addColorSection(controls, activity, "Cor da seta do jogador", settings.playerArrowColor,
                 color -> { settings.playerArrowColor = color; changed(activity, settings, preview, onChanged); });
@@ -521,6 +551,8 @@ final class BoardAppearanceSettings {
         to.widthPercent = from.widthPercent;
         to.opacityPercent = from.opacityPercent;
         to.arrowStyle = from.arrowStyle;
+        to.destinationMode = from.destinationMode;
+        to.maiaModel = from.maiaModel;
     }
 
     private static void changed(Context context, Settings settings, BoardPreview preview,
@@ -740,12 +772,22 @@ final class BoardAppearanceSettings {
             float endX = left + 4.5f * square;
             float endY = top + 4.5f * square;
             if (settings.showDestination) {
-                paint.setStyle(Paint.Style.FILL);
                 paint.setColor(settings.destinationColor);
-                paint.setAlpha(105);
-                canvas.drawRect(left + 4 * square, top + 4 * square,
-                        left + 5 * square, top + 5 * square, paint);
+                if (settings.destinationMode == Settings.DESTINATION_OUTLINE) {
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setStrokeWidth(Math.max(dp(getContext(), 2), square * 0.055f));
+                    paint.setAlpha(235);
+                    float inset = paint.getStrokeWidth() / 2f;
+                    canvas.drawRect(left + 4 * square + inset, top + 4 * square + inset,
+                            left + 5 * square - inset, top + 5 * square - inset, paint);
+                } else {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setAlpha(105);
+                    canvas.drawRect(left + 4 * square, top + 4 * square,
+                            left + 5 * square, top + 5 * square, paint);
+                }
                 paint.setAlpha(255);
+                paint.setStyle(Paint.Style.FILL);
             }
             if (settings.showArrows) {
                 drawArrow(canvas, paint, startX, startY, endX, endY, square,
