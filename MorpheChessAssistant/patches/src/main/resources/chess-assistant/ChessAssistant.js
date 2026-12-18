@@ -4892,6 +4892,15 @@ self.onmessage = async (ev) => {
         });
     }
 
+    function showSFOnlineError(reason) {
+        state.isThinking = false;
+        state.pendingManualMove = false;
+        const detail = String(reason || "Unknown error").replace(/\\s+/g, " ").slice(0, 150);
+        state.lastMoveResult = formatMoveResult(getActiveModelTitle(), "Online API Error", "--");
+        state.lastLiveResult = formatLiveResult("!", { text: "Online API Error: " + detail, color: "#f85149" }, "", "Check connection or retry Analyze Position");
+        updateUI();
+    }
+
     function analyzeSFOnline(finalFEN, depth) {
         const ctx = prepareCloudHumanContext(finalFEN, depth, 15);
         const actualDepth = ctx.actualDepth;
@@ -4902,8 +4911,8 @@ self.onmessage = async (ev) => {
         state.currentCloudRequest = GM_xmlhttpRequest({
             method: "GET", url, timeout: 20000,
             onload: (res) => handleSFOnlineResponse(res, actualDepth, finalFEN),
-            onerror: (err) => { handleError("Network Error (SF Online)", err); triggerFallback(); },
-            ontimeout: () => { handleError("Timeout (SF Online 20s)"); triggerFallback(); },
+            onerror: (err) => showSFOnlineError("Network error: " + (err && (err.error || err.message) || "request failed")),
+            ontimeout: () => showSFOnlineError("Request timed out after 20 seconds"),
         });
     }
 
@@ -4911,9 +4920,15 @@ self.onmessage = async (ev) => {
         if (sentFEN && sentFEN !== state.lastSentFEN) return;
         if (settings.engineMode !== "sfonline") return;
         try {
-            if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
-            const data = JSON.parse(response.responseText);
-            if (!data.success || !data.bestmove) { state.isThinking = false; triggerFallback(); return; }
+            const status = Number(response && response.status || 0);
+            const body = String(response && response.responseText || "");
+            if (status !== 200) throw new Error("HTTP " + status + (body ? ": " + body.slice(0, 120) : ""));
+            let data;
+            try { data = JSON.parse(body); }
+            catch (_) { throw new Error("Invalid JSON response: " + body.slice(0, 120)); }
+            if (!data || data.success !== true || !data.bestmove) {
+                throw new Error("API rejected request: " + (data && (data.error || data.message) || JSON.stringify(data).slice(0, 120)));
+            }
             const bestMove = data.bestmove.split(" ")[1] || data.bestmove;
             const duration = ((performance.now() - state.analysisStartTime) / 1000).toFixed(2);
             const sideToMove = (sentFEN.split(" ")[1] || "w");
@@ -4935,7 +4950,7 @@ self.onmessage = async (ev) => {
             state.lastCandidates = parsed ? buildCandidatesFromMultiPV({ 1: parsed.entry }, sentFEN, bestMove) : [];
             processBestMove(bestMove, data.evaluation, data.mate, contArr.length ? contArr : null, null, duration, depth, true);
 
-        } catch (e) { state.isThinking = false; triggerFallback(); }
+        } catch (e) { showSFOnlineError(e && e.message ? e.message : e); return; }
         updateUI();
     }
 
