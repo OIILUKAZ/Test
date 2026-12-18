@@ -72,7 +72,8 @@ public final class MobileScriptAssistant {
 
     public static void install(Activity activity) {
         if (activity == null) return;
-        MAIN.post(() -> {
+        // Let Chess.com finish creating its native screen before attaching the transparent overlay.
+        MAIN.postDelayed(() -> {
             if (activity.isFinishing() || activity.isDestroyed()) return;
             synchronized (SESSIONS) {
                 Session current = SESSIONS.get(activity);
@@ -81,7 +82,7 @@ public final class MobileScriptAssistant {
                 SESSIONS.put(activity, session);
                 session.start();
             }
-        });
+        }, 700L);
     }
 
     public static void uninstall(Activity activity) {
@@ -117,6 +118,7 @@ public final class MobileScriptAssistant {
         private volatile String lastFen = "";
         private volatile int lastPlayingAs = 1;
         private boolean pageReady;
+        private boolean pageStarted;
         private boolean menuOpen;
         private boolean closed;
         private boolean bubbleMoved;
@@ -134,8 +136,27 @@ public final class MobileScriptAssistant {
                     close();
                     return;
                 }
-                refreshSnapshot();
-                handler.postDelayed(this, 120L);
+                if (board == null || board.getParent() == null || board.getWidth() <= 0
+                        || board.getHeight() <= 0 || !board.isShown()) {
+                    board = findBoard(content);
+                }
+                boolean boardReady = board != null && board.isShown()
+                        && board.getWidth() > 0 && board.getHeight() > 0;
+                if (host != null) host.setVisibility(boardReady ? View.VISIBLE : View.GONE);
+                if (boardReady) {
+                    if (webView != null && !pageStarted) {
+                        pageStarted = true;
+                        webView.loadUrl(ASSET_PAGE);
+                    }
+                    refreshSnapshot();
+                } else if (pageReady && !lastFen.isEmpty()) {
+                    // Do not leave a stale board or assistant layer over Chess.com's menus/dialogs.
+                    lastFen = "";
+                    snapshotJson = "{\"fen\":null}";
+                    lastSnapshotKey = snapshotJson;
+                    pushSnapshot(true);
+                }
+                handler.postDelayed(this, 180L);
             }
         };
 
@@ -159,6 +180,7 @@ public final class MobileScriptAssistant {
             host.setClickable(false);
             host.setFocusable(false);
             host.setBackgroundColor(Color.TRANSPARENT);
+            host.setVisibility(View.GONE);
             content.addView(host, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -217,7 +239,7 @@ public final class MobileScriptAssistant {
 
             createBubble(activity);
             handler.post(pollRunnable);
-            webView.loadUrl(ASSET_PAGE);
+            // The page is loaded lazily by pollRunnable only after Chess.com's native board is visible.
         }
 
         private void createBubble(Activity activity) {
