@@ -11,12 +11,14 @@ Android adapter responsibilities:
 - Supplies the player side, clocks when exposed by the app, and live-game state.
 - Sends legal UCI moves to the native board as normal board touch input.
 - Keeps the transparent WebView drawing layer click-through outside menu controls.
-- Provides a movable native floating bubble to open/close the script menu.
+- Provides a movable native floating bubble to open, minimize, and reopen the script settings. The same bubble is also installed on Chess.com's native ThemeSettingsActivity, so it is available while board/theme settings are open and is removed when that Activity closes.
 
 The source script's original engine selection, analysis, MultiPV, move grading,
 humanized selection/timing, Maia-3 runtime, opening resources, evaluation UI,
-and settings UI remain in the bundled JavaScript. The main-loop interval is
-adjusted for mobile and the default panel layout is changed to one column.
+and settings UI remain in the bundled JavaScript. Maia-3 5M is the migrated default
+local engine on Android; the 23M and 79M Maia-3 presets remain selectable. The
+main-loop interval is adjusted for mobile and the default panel layout is changed
+to one column.
 The Android host uses the script's own ChessMini legal-move generator against
 the FEN obtained from the native board.
 
