@@ -1,67 +1,54 @@
-# Chess Assistant — Morphe patch
+# Chess Assistant — Maia-3 Morphe patch
 
 Morphe patch bundle for **Chess.com Android 4.10.28-googleplay** (package `com.chess`).
 
+## Maia-3 move prediction
+
+The bundled Stockfish runtime and its remote Stockfish fallback have been removed. Analysis now runs **Maia-3 locally on the device** using the ONNX Runtime Android package and legal move generation.
+
+The appearance panel lets you choose one of three Maia-3 exports:
+
+| Model | Parameters | Approx. ONNX size |
+|---|---:|---:|
+| Maia-3 5M | 5.2 million | 21 MB |
+| Maia-3 23M | 22.9 million | 91 MB |
+| Maia-3 79M | 78.9 million | 312 MB |
+
+The default is Maia-3 5M. Only the selected model is loaded into the ONNX session. The selected model file is downloaded from the Maia-3 ONNX export on first use and cached in the app-private files directory; the MPP does not bundle all three multi-hundred-megabyte weights. Previously downloaded models remain cached for later selection.
+
+Maia-3 is a **human-move prediction model**, not a conventional chess engine. It estimates which legal move a player is likely to choose from the position, Elo inputs, and model policy. Its highest-probability prediction must not be interpreted as a mathematically optimal move or as a Stockfish evaluation. The panel reports the model's policy probability rather than calling the prediction a best move.
+
+Model source: [Maia-3 ONNX exports](https://huggingface.co/bqrio/maia3-onnx). The ONNX export is distributed under AGPL-3.0; see the model repository for its licensing and attribution details.
+
+## Theme-menu floating bubble and appearance controls
+
+The theme settings activity receives a small floating appearance bubble beside the native **Piece sounds** row. It is shown only while that row is visible in the theme menu. Tapping the bubble opens the assistant's appearance panel.
+
+Appearance controls include:
+- Player arrow, opponent arrow, and destination-highlight colors, with custom `#RRGGBB` and `#AARRGGBB` HEX input.
+- Destination square presentation: fill the full square or draw an outline around its edges.
+- Arrow visibility, thickness, opacity, and shape.
+- Native Chess.com Coach feedback icon visibility.
+- Maia-3 model selection: 5M, 23M, or 79M.
+- A live board preview and saved preferences.
+
+## Native Chess.com move feedback
+
+The patch continues to observe Chess.com's native `PositionAnalysis` result and render the original Coach Icons artwork for recognized classifications. The classification is attached to the played move's destination square. Maia-3 move prediction is kept separate: a predicted human move is not mislabeled as a native "best", "excellent", or other Coach classification.
+
+The patch keeps the online-game, bot-game, and standalone-analysis UI hooks. Existing automatic input remains restricted to the bot-game activity.
+
 ## Supported screens
 
-- **Online human games:** `RealGameActivity`. The evaluation panel and visual move suggestions are available; automatic move execution is disabled.
-- **Play vs Bots:** `BotGameActivityV2`. The evaluation panel, move suggestions, and optional AUTO control are available.
+- **Online human games:** `RealGameActivity`; local Maia-3 predictions and visual assistance. The patch does not automatically submit moves in human-vs-human games.
+- **Play vs Bots:** `BotGameActivityV2`; Maia-3 predictions and the existing optional AUTO control.
 - **Standalone analysis:** `StandaloneAnalysisActivityV2`.
+- **Theme settings:** `ThemeSettingsActivity`; floating appearance bubble.
 
-## Move assistance
+## Build
 
-- Stockfish evaluation panel and board-orientation handling.
-- Pre-move Coach preview uses the first two moves of the local Stockfish principal variation: best move for the side to move, plus the predicted best reply from the opponent. The side-to-move arrow is green when it belongs to the player and red when it belongs to the opponent; the PV reply uses the opposite color. Both destinations receive the original Coach "best" badge before either move is played.
-- A separate purple arrow remains available for a distinct alternative returned by the deeper search. Ordinary third-and-lower candidate arrows remain hidden; the second regular line is retained internally only for AUTO. Tactical labels remain heuristics; the purple line is only available when the deep provider returns a distinct candidate.
-- The reply preview appears when local Stockfish supplies a PV with at least two valid UCI moves. Remote one-move fallbacks keep the first preview but do not invent a reply.
-- Partial candidate snapshots are merged for the same FEN, so a delayed one-line response does not erase alternatives already received.
-- Stale overlays and old feedback markers are cleared when the active position changes.
-- AUTO never sends moves in human-vs-human games.
+The GitHub Actions workflow **Build Maia-3 Morphe Chess Assistant** runs `gradle buildAndroid`, checks that the generated MPP contains the extension and Coach Icons, verifies that Stockfish runtime assets are absent, and uploads `chess-assistant-maia3-theme-bubble`.
 
-The regular analysis asks Chess API's progressive WebSocket for up to two variations and draws only the top green line. The second line remains hidden and is used only as AUTO's occasional alternative. The WebSocket is the primary source: when it completes a two-line result, the patch does not launch duplicate REST or Stockfish Online requests. Lichess Cloud Eval is queried in parallel only as a cache source; only one Lichess request may be in flight, with a local request interval. If the live stream is incomplete, Chess API HTTPS and Stockfish Online are started as bounded fallback requests. The exact-FEN LRU cache keeps up to 48 completed two-line results, so revisiting an analyzed position can render immediately. Candidate lines are deduplicated by their UCI first move and sorted using the side-to-move evaluation.
+## Verification notes
 
-## Rare special assistance
-
-A separate deeper pass uses depth 18 and up to four WebSocket variations, with a bounded timeout. It starts only after the regular analysis completes, so it does not compete with the first live arrows or classify a purple line using an incomplete one-move snapshot. A search for an old FEN is cancelled when the board changes, and its late callback is ignored. It checks forced tactical sequences, uniquely saving moves, decisive continuations, hidden winning lines, and material sacrifices with sufficient compensation. When no tactical condition matches, a distinct fourth line can still be surfaced as the purple alternative.
-
-## Automatic play against bots
-
-The bot-game screen has a separate **AUTO ON/OFF** control positioned outside the board. It starts disabled and can be toggled during a game.
-
-When enabled, it waits for the human player's turn and selects the engine's best line most of the time, choosing the second line approximately once in five moves. Before each automatic move it waits a random **2 to 5 seconds**. It never selects a third or deliberately bad line. Automatic input is sent only to the native board view in `BotGameActivityV2`.
-
-The player's color is read from exposed activity/board metadata when available, with board orientation as a fallback. The control is hidden if no free area exists around the board where it can be displayed without covering squares.
-
-## Native Chess.com move feedback and Coach Icons
-
-The board uses the original Coach Icons v2.0.0 SVG artwork and class-color table (Bjorn Nicolaij, MIT). Known classes only are rendered. The marker is pinned to the destination square and the source/destination squares receive the Coach tint. No Chess.com APK drawable-name guessing or generic fallback icon is used.
-
-Actual classifications are read from Chess.com's live `PositionAnalysis.c` result (`PositionAnalysis$b`, enum field `d`, resulting position field `a`). The hook is active in bot games, standalone analysis and `RealGameActivity` online games. It does not filter by side, so both players can receive their own Coach icon. The transient `CORRECT`/`INCORRECT` board callback remains hooked for compatibility but is not treated as a Coach class.
-
-## Stockfish board arrows
-
-Two regular candidate lines and a separate deep-search candidate are drawn. The main line is blue on the player's turn and dark red on the opponent's turn; the second line is orange; the deep-search line remains purple. All arrows share the same thick, square-cornered geometry. Stockfish arrows no longer fill squares; the Coach layer alone provides square highlights, avoiding duplicated overlays.
-
-The overlay is installed in `RealGameActivity` for live online boards, as well as bot games and standalone analysis. AUTO remains limited to bot games.
-
-## Local Stockfish 19 engine
-
-The patch bundles Stockfish 19 as an in-process native engine, built from the pinned ChessWOW Stockfish 19 source commit. The build includes JNI libraries for `arm64-v8a` and `armeabi-v7a`, plus the official Stockfish 19 NNUE network. Morphe inserts these files into the patched APK as assets; the extension extracts them to the app-private files directory and loads the native library by absolute path.
-
-The local UCI engine uses up to **4 threads** and a **128 MB hash** (with two CPU threads left free where available). Regular analysis performs a timed **single-PV primary search** with a depth ceiling of 30 and preserves its full principal variation so the opponent's reply can be previewed before the move; it then runs a shorter **MultiPV=2 alternatives pass** that reuses the first pass's transposition table. The regular budget is split **80% for the primary line and 20% for the hidden backup line**. Only the best regular line is drawn in green; the purple deep-search arrow remains separate. The separate purple pass also uses a single-PV search with a depth ceiling of 30. Search duration is bounded by the configured 9-second regular and 8.5-second deep budgets rather than stopping at depth 12/18. Searches run on a dedicated worker and are serialized; when a position changes, the previous search is stopped and its final UCI response is drained before the next FEN is sent. The NNUE network is extracted once and reused.
-
-The existing Chess API, Lichess Cloud Eval and Stockfish Online paths remain as fallbacks when the local library, ABI or NNUE cannot be loaded, or when local analysis fails. In those cases the patch retains the previous bounded network-provider behavior. A first position can also use the remote fallback if local initialization has not completed yet.
-
-When the local engine is ready, regular and deep FEN analysis stays on-device and does not need to be sent to those providers. Initial setup requires roughly 100 MB of additional private storage for the NNUE network and native libraries. The network's SHA-256 is checked before it is loaded, and the extracted native library is made read-only before dynamic loading for Android 14+ compatibility. Internet is still needed for fallback analysis and normal Chess.com functions.
-
-Stockfish is licensed under GPL-3.0-or-later. The patch bundle includes its license and authors file. Corresponding source: [ChessWOW Stockfish 19 pinned source](https://github.com/chesswow/stockfish/tree/028e24b5d52bf652fba036084d9a7040d4020111), based on upstream Stockfish tag `sf_19`.
-
-## Compatibility and build
-
-Only Chess.com Android `4.10.28-googleplay` is declared as supported. The XAPK file type is declared because the app is distributed as an XAPK split bundle.
-
-The GitHub Actions workflow **Build Morphe Chess Assistant** runs `gradle buildAndroid` and uploads the generated `.mpp` artifact. The output is in `patches/build/libs/`.
-
-## Verification status
-
-GitHub Actions compilation, artifact integrity, and DEX content checks can validate the package structure. They cannot prove that every external provider returns multiple candidates for every FEN, nor replace an in-device check of feedback timing, overlay rendering, candidate colors, and board-side behavior.
+A successful package build verifies compilation, DEX packaging, model-runtime dependencies, and archive integrity. It does not replace an on-device check of model downloading, ONNX inference on each selected model, the theme-menu bubble's visibility, or overlay rendering on the supported Chess.com version.
