@@ -964,7 +964,7 @@
     };
 
     const DEFAULT_SETTINGS = {
-        engineMode: "cloud",
+        engineMode: "local",
         depth: 18,
         autoTimeMgmt: true,
         autoFallback: true,
@@ -973,7 +973,7 @@
         moveKeybind: "None",
         uiKeybind: "None",
         panelLayout: "single",
-        language: "en",
+        language: "pt",
         autoQueueDelay: 2,
         uiPreset: "basic",
         advAccentColor: "#58a6ff",
@@ -1038,7 +1038,7 @@
         themePrimary: "#2ea043",
         menuOpacity: 0.96,
         menuPosition: "top-right",
-        localModelId: "sf19_lite",
+        localModelId: "maia3_5m",
         localHashMB: 64,
         localMoveOverhead: 100,
         localSkillLevel: 20,
@@ -1149,7 +1149,7 @@
     }
 
     function saveModelSetting(key, val, modelId) {
-        const mid = modelId || settings.localModelId || "sf19_lite";
+        const mid = modelId || settings.localModelId || "maia3_5m";
         settings[key] = val;
         try { GM_setValue(`m_${mid}_${key}`, val); } catch(_) {}
         lsSet(`m_${mid}_${key}`, val);
@@ -1215,7 +1215,21 @@
                 settings[k] = SITE_UI_DEFAULTS[site][k];
             }
         });
-        loadModelSettings(settings.localModelId || "sf19_lite");
+
+        // One-time migration from the removed Stockfish default to the mobile Maia-3 model.
+        // The 5M checkpoint is the lightweight Android preset; 23M and 79M remain selectable.
+        const maia3MigrationKey = "bot_maia3_mobile_default_v1";
+        let maia3MigrationDone = false;
+        try { maia3MigrationDone = GM_getValue(maia3MigrationKey) === true; } catch (_) {}
+        if (!maia3MigrationDone) {
+            settings.engineMode = "local";
+            settings.localModelId = "maia3_5m";
+            saveSetting("engineMode", "local");
+            saveSetting("localModelId", "maia3_5m");
+            try { GM_setValue(maia3MigrationKey, true); } catch (_) {}
+            lsSet(maia3MigrationKey, true);
+        }
+        loadModelSettings(settings.localModelId || "maia3_5m");
         // Init HSL from loaded highlightColor so color picker is correct on first load
         try {
             const _hsl = rgbToHsl(...Object.values(hexToRgb(settings.highlightColor || "#00eeff")));
@@ -1552,7 +1566,7 @@
     }
 
     function isMaiaLocalActive() {
-        return settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx";
+        return settings.engineMode === "local" && getEngineById(settings.localModelId || "maia3_5m").format === "onnx";
     }
 
     const GradeVisual = {
@@ -4157,7 +4171,7 @@ self.onmessage = async (ev) => {
         state.engineLoadingInProgress = true;
         state.isThinking = false;
         if (_engineInitTimer) { clearTimeout(_engineInitTimer); _engineInitTimer = null; }
-        const modelId = settings.localModelId || "sf19_lite";
+        const modelId = settings.localModelId || "maia3_5m";
         const m = getEngineById(modelId);
         setEngineStatus("loading", "Inspecting local storage...");
         updateProgressUI(5, "Checking Local Cache", "IndexedDB...");
@@ -6991,7 +7005,7 @@ self.onmessage = async (ev) => {
 
     function getActiveModelTitle() {
         if (settings.engineMode === "local") {
-            const m = LOCAL_ENGINES.find(e => e.id === (settings.localModelId || "sf19_lite"));
+            const m = LOCAL_ENGINES.find(e => e.id === (settings.localModelId || "maia3_5m"));
             return m ? m.label.replace(/\s*\(.*\)/, "").trim() : "Stockfish Local";
         } else if (settings.engineMode === "cloud") {
             return "Stockfish Cloud";
@@ -7091,7 +7105,7 @@ self.onmessage = async (ev) => {
         }
 
         if (settings.moveGrading) {
-            const mLocal = settings.engineMode === "local" ? getEngineById(settings.localModelId || "sf19_lite") : null;
+            const mLocal = settings.engineMode === "local" ? getEngineById(settings.localModelId || "maia3_5m") : null;
             const fullStrength = settings.engineMode === "local" && mLocal?.id === "sf19_lite" &&
                 !settings.humanMode && !settings.searchMoves.trim() &&
                 settings.localSkillLevel === 20 && !settings.localLimitStrength;
@@ -7522,7 +7536,7 @@ function applyMenuPosition() {
 
     function updateLocalSettingsUI() {
         if (!state.shadow) return;
-        const m = getEngineById(settings.localModelId || "sf19_lite");
+        const m = getEngineById(settings.localModelId || "maia3_5m");
 
         const badgeEl       = state.shadow.getElementById("activeModelBadge");
         const assetJs       = state.shadow.getElementById("assetStatusJs");
@@ -11350,12 +11364,12 @@ function applyMenuPosition() {
     function updateUI() {
         if (!state.ui?.panel) return;
         let maxD = 18;
-        if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "sf19_lite").maxDepth;
+        if (settings.engineMode === "local") maxD = getEngineById(settings.localModelId || "maia3_5m").maxDepth;
         else if (settings.engineMode === "sfonline") maxD = 15;
         if (state.ui.lblMaxDepth) state.ui.lblMaxDepth.innerText = maxD;
         if (state.ui.inpDepth) {
             state.ui.inpDepth.max = maxD;
-            const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+            const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "maia3_5m").format === "onnx");
             const usingClock = Boolean(settings.autoTimeMgmt);
             if (state.ui.rowDepth) state.ui.rowDepth.style.display = (usingClock || isMaiaLocal) ? "none" : "flex";
         }
@@ -11366,7 +11380,7 @@ function applyMenuPosition() {
             state.ui.rowHumanPreset.style.display = settings.humanMode ? "flex" : "none";
         }
         if (state.ui.rowFocus) {
-            const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "sf19_lite").format === "onnx");
+            const isMaiaLocal = (settings.engineMode === "local" && getEngineById(settings.localModelId || "maia3_5m").format === "onnx");
             let reason = "";
             if (settings.humanMode) reason = "Off: disable Humanized Mode to use";
             else if (isMaiaLocal) reason = "Off: unavailable with Maia-3 models";
