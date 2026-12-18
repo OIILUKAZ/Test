@@ -11,7 +11,6 @@ Android adaptation of the supplied 14.5.5 Chess Assistant userscript, retaining 
   - `com.chess.features.versusbots.game.BotGameActivityV2`
   - `com.chess.realchess.ui.game.RealGameActivity`
   - `com.chess.features.analysis.standalonev2.StandaloneAnalysisActivityV2`
-  - `com.chess.features.more.themes.settings.ThemeSettingsActivity`
 
 The source APK is not stored in this repository. Compatibility is declared for the exact version above; the build checks patch packaging, not patch application against a private APK.
 
@@ -22,9 +21,9 @@ The script has a settings menu, so the Android port uses a native draggable floa
 - Tap the gear bubble to open or restore the script settings panel.
 - Drag the bubble to reposition it; its position is saved.
 - Minimize the panel to hide it and return to the bubble.
-- The same bubble is injected into Chess.com's native board/theme settings screen and is removed when that screen closes.
+- The bubble is created only after a native chessboard is visible. The overlay is hidden while the board is absent, leaving profile, editing, loading and other native screens unobstructed.
 - The panel uses the script's single-column layout by default.
-- The transparent WebView draws board overlays but forwards board touches outside the menu and its dialogs to Chess.com.
+- The transparent WebView captures touches only inside its own panel and dialogs; other touches continue to Chess.com.
 
 ## Adaptation architecture
 
@@ -38,7 +37,7 @@ The supplied JavaScript remains the analysis and interface runtime. It runs in a
 - Sends the board rectangle and orientation to the transparent drawing layer.
 - Allows the native board to receive touches when the user is interacting outside the panel.
 
-The WebView loop is adjusted to 80 ms for mobile. The script defaults to a one-column panel. The rest of the userscript logic and its settings remain in the JavaScript source.
+The WebView loop is adjusted for mobile. The script defaults to a one-column panel. On Android, Cloud and Online API modes are disabled; the assistant uses local engines only. Maia runtime downloads retry through alternate public CDNs when the primary CDN fails.
 
 ## Source-script functionality retained
 
@@ -76,6 +75,6 @@ Maia-3 is forced as the initial local engine during a one-time migration from pr
 
 GitHub Actions workflow: **Build Maia-3 Mobile Chess Assistant**.
 
-It runs JavaScript syntax checks, checks the Maia-3 default and ThemeSettingsActivity hook, fetches the optional Stockfish WebAssembly alternative, builds the Morphe bundle using `gradle buildAndroid`, checks the generated `.mpp` archive and uploads the artifact.
+It runs JavaScript syntax checks, checks the Maia-3 default and game-activity hooks, fetches the optional Stockfish WebAssembly alternative, builds the Morphe bundle using `gradle buildAndroid`, checks the generated `.mpp` archive and uploads the artifact.
 
 A successful CI build validates the bundle and its contents. It does not replace installation and runtime testing on the exact Chess.com APK.
