@@ -10,6 +10,9 @@ extension {
 
 android {
     namespace = "app.k00byme.chessassistant.extension"
+    defaultConfig {
+        minSdk = 24
+    }
 }
 
 dependencies {
