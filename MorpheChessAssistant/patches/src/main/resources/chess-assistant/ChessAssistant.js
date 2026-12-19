@@ -2582,12 +2582,12 @@ self.fetch = function(url, opts) {
             }
         }
 
-        const res = classifyMoveGrade(prevFen, currFen, playedUci, before, after, true);
-        if (res.pendingBook) {
+        const res = classifyMoveGrade(prevFen, currFen, playedUci, before, after, Boolean(settings.moveGrading));
+        if (res.pendingBook && settings.moveGrading) {
             OpeningBook.ensureLoaded(() => computeAndShowGrade(prevFen, currFen, mvInfo));
             return;
         }
-        if (res.pendingExplorer) {
+        if (res.pendingExplorer && settings.moveGrading) {
             OpeningBook.probeExplorer(currFen, () => computeAndShowGrade(prevFen, currFen, mvInfo));
             return;
         }
@@ -2703,16 +2703,22 @@ self.fetch = function(url, opts) {
         }
 
         const snap = currFen ? state.gradeSnapshots?.[currFen] : null;
-        if (snap) {
-            const gEv = snap.mate !== null ? null : (snap.evalWhite !== null ? parseFloat(snap.evalWhite) : 0);
-            EvalBar.update(gEv, snap.mate);
-            state.hudEvalTxt = snap.mate !== null ? `${snap.mate < 0 ? "-" : ""}M${Math.abs(snap.mate)}` : `${gEv > 0 ? "+" : ""}${gEv.toFixed(2)}`;
-            state.hudStatus = getEvalStatusData(snap.mate !== null ? snap.mate : gEv, snap.mate !== null);
-        } else if (!moveEntry) {
-            EvalBar.reset();
-            state.hudEvalTxt = "0.0";
-            state.hudStatus = { text: "Ready", color: "#8b949e" };
-        } else if (currFen) {
+        if (settings.moveGrading) {
+            if (snap) {
+                const gEv = snap.mate !== null ? null : (snap.evalWhite !== null ? parseFloat(snap.evalWhite) : 0);
+                EvalBar.update(gEv, snap.mate);
+                state.hudEvalTxt = snap.mate !== null
+                    ? (snap.mate < 0 ? "-" : "") + "M" + Math.abs(snap.mate)
+                    : (gEv > 0 ? "+" : "") + gEv.toFixed(2);
+                state.hudStatus = getEvalStatusData(snap.mate !== null ? snap.mate : gEv, snap.mate !== null);
+            } else if (!moveEntry) {
+                EvalBar.reset();
+                state.hudEvalTxt = "0.0";
+                state.hudStatus = { text: "Ready", color: "#8b949e" };
+            } else if (currFen) {
+                enqueueGraderFen(currFen, true);
+            }
+        } else if (currFen && !snap) {
             enqueueGraderFen(currFen, true);
         }
 
@@ -2738,7 +2744,7 @@ self.fetch = function(url, opts) {
         if ((!settings.moveGrading && !settings.sentinelEnabled) || !mvInfo?.uci) return;
         const currParts = String(currFen).split(" ");
         const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
-        if (currPly <= 24) {
+        if (settings.moveGrading && currPly <= 24) {
             OpeningBook.ensureLoaded();
             if (!OpeningBook.isBookPosition(currFen)) {
                 OpeningBook.probeExplorer(currFen);
