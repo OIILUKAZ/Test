@@ -62,6 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
+          node --check MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessSentinel.js
           grep -q "AndroidChessBridge.playUci" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q "window.__nativeOpenPanel" MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q "bridge.httpRequest" MorpheChessAssistant/patches/src/main/resources/chess-assistant/index.html
@@ -70,6 +71,9 @@ jobs:
           grep -q 'engineMode: "local"' MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q 'localModelId: "maia3_5m"' MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q "BotGameActivityV2" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
+          grep -q "ChessSentinel.js" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
+          grep -q "screenCapturePatch" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ScreenCapturePatch.kt
+          grep -q "addScreenRecordingCallback" MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
           ! grep -q "ThemeSettingsActivity" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
           grep -q 'bubble.setText("⚙")' MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
           test -s MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
@@ -88,6 +92,7 @@ jobs:
           unzip -t "$MPP"
           unzip -l "$MPP" | grep -q 'chess-assistant/index.html'
           unzip -l "$MPP" | grep -q 'chess-assistant/ChessAssistant.js'
+          unzip -l "$MPP" | grep -q 'chess-assistant/ChessSentinel.js'
           unzip -l "$MPP" | grep -q 'extensions/extension.mpe'
           sha256sum "$MPP"
 

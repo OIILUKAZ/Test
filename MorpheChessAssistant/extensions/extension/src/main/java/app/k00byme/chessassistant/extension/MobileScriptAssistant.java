@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -51,6 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.function.Consumer;
 
 /**
  * Android host for the original BEST Cheat 14.5.5 userscript.
@@ -112,6 +114,11 @@ public final class MobileScriptAssistant {
         private FrameLayout host;
         private PassThroughWebView webView;
         private TextView bubble;
+        private TextView sentinelBadge;
+        private int sentinelRisk = -1;
+        private WindowManager recordingWindowManager;
+        private Consumer<Integer> screenRecordingCallback;
+        private volatile boolean screenRecordingVisible;
         private View board;
         private volatile String snapshotJson = "{\"fen\":null}";
         private String lastSnapshotKey = "";
@@ -142,7 +149,9 @@ public final class MobileScriptAssistant {
                 }
                 boolean boardReady = board != null && board.isShown()
                         && board.getWidth() > 0 && board.getHeight() > 0;
-                if (host != null) host.setVisibility(boardReady ? View.VISIBLE : View.GONE);
+                if (host != null) host.setVisibility(boardReady && !screenRecordingVisible ? View.VISIBLE : View.GONE);
+                if (boardReady && !screenRecordingVisible) updateSentinelBadgePosition();
+                else if (sentinelBadge != null) sentinelBadge.setVisibility(View.GONE);
                 if (boardReady) {
                     if (webView != null && !pageStarted) {
                         pageStarted = true;
@@ -238,8 +247,155 @@ public final class MobileScriptAssistant {
             ));
 
             createBubble(activity);
+            createSentinelBadge(activity);
+            registerScreenRecordingCallback(activity);
             handler.post(pollRunnable);
             // The page is loaded lazily by pollRunnable only after Chess.com's native board is visible.
+        }
+
+        private void createSentinelBadge(Activity activity) {
+            sentinelBadge = new TextView(activity);
+            sentinelBadge.setTextColor(Color.WHITE);
+            sentinelBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            sentinelBadge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            sentinelBadge.setGravity(Gravity.CENTER);
+            sentinelBadge.setPadding(dp(7), dp(2), dp(7), dp(2));
+            sentinelBadge.setElevation(dp(12));
+            sentinelBadge.setVisibility(View.GONE);
+            host.addView(sentinelBadge, new FrameLayout.LayoutParams(dp(48), dp(23)));
+        }
+
+        private void registerScreenRecordingCallback(Activity activity) {
+            if (Build.VERSION.SDK_INT < 35) return;
+            try {
+                recordingWindowManager = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+                screenRecordingCallback = state -> handler.post(() -> {
+                    screenRecordingVisible = state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE;
+                    boolean boardReady = board != null && board.isShown()
+                            && board.getWidth() > 0 && board.getHeight() > 0;
+                    if (host != null) {
+                        host.setVisibility(boardReady && !screenRecordingVisible ? View.VISIBLE : View.GONE);
+                    }
+                    if (screenRecordingVisible && sentinelBadge != null) {
+                        sentinelBadge.setVisibility(View.GONE);
+                    } else if (boardReady) {
+                        updateSentinelBadgePosition();
+                    }
+                });
+                int initialState = recordingWindowManager.addScreenRecordingCallback(
+                        activity.getMainExecutor(), screenRecordingCallback
+                );
+                screenRecordingVisible = initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE;
+            } catch (Throwable error) {
+                Log.w(TAG, "Screen recording visibility callback unavailable", error);
+                screenRecordingVisible = false;
+                recordingWindowManager = null;
+                screenRecordingCallback = null;
+            }
+        }
+
+        void setSentinelRisk(int risk) {
+            handler.post(() -> {
+                sentinelRisk = (risk >= 1 && risk <= 100) ? risk : -1;
+                if (sentinelBadge == null) return;
+                if (sentinelRisk < 1) {
+                    sentinelBadge.setVisibility(View.GONE);
+                    return;
+                }
+                int color = sentinelRisk <= 40 ? Color.rgb(45, 170, 95)
+                        : (sentinelRisk <= 75 ? Color.rgb(232, 145, 38) : Color.rgb(210, 62, 62));
+                GradientDrawable background = new GradientDrawable();
+                background.setShape(GradientDrawable.RECTANGLE);
+                background.setColor(color);
+                background.setCornerRadius(dp(12));
+                sentinelBadge.setBackground(background);
+                sentinelBadge.setText(sentinelRisk + "%");
+                sentinelBadge.setContentDescription(
+                        "Chess Sentinel: risco estatístico aproximado de " + sentinelRisk + " por cento"
+                );
+                updateSentinelBadgePosition();
+            });
+        }
+
+        private void updateSentinelBadgePosition() {
+            if (sentinelBadge == null || sentinelRisk < 1 || board == null || host == null
+                    || host.getWidth() <= 0 || !board.isShown()) return;
+            int[] hostLocation = new int[2];
+            host.getLocationOnScreen(hostLocation);
+            int badgeWidth = dp(48);
+            int badgeHeight = dp(23);
+            int x;
+            int y;
+            TextView nameView = findOpponentNameView(content, host, board);
+            if (nameView != null) {
+                int[] nameLocation = new int[2];
+                nameView.getLocationOnScreen(nameLocation);
+                x = nameLocation[0] - hostLocation[0] + nameView.getWidth() + dp(5);
+                y = nameLocation[1] - hostLocation[1] + Math.max(0, (nameView.getHeight() - badgeHeight) / 2);
+                if (x + badgeWidth > host.getWidth()) {
+                    x = nameLocation[0] - hostLocation[0] - badgeWidth - dp(5);
+                }
+            } else {
+                int[] boardLocation = new int[2];
+                board.getLocationOnScreen(boardLocation);
+                x = boardLocation[0] - hostLocation[0] + board.getWidth() - badgeWidth;
+                y = boardLocation[1] - hostLocation[1] - badgeHeight - dp(4);
+            }
+            x = Math.max(dp(2), Math.min(Math.max(dp(2), host.getWidth() - badgeWidth - dp(2)), x));
+            y = Math.max(dp(2), Math.min(Math.max(dp(2), host.getHeight() - badgeHeight - dp(2)), y));
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) sentinelBadge.getLayoutParams();
+            params.width = badgeWidth;
+            params.height = badgeHeight;
+            params.gravity = Gravity.TOP | Gravity.LEFT;
+            params.leftMargin = x;
+            params.topMargin = y;
+            sentinelBadge.setLayoutParams(params);
+            sentinelBadge.setVisibility(screenRecordingVisible ? View.GONE : View.VISIBLE);
+        }
+
+        private TextView findOpponentNameView(View view, View overlayHost, View boardView) {
+            if (view == null || view == overlayHost || view == boardView || !view.isShown()) return null;
+            int[] boardLocation = new int[2];
+            boardView.getLocationOnScreen(boardLocation);
+            TextView[] best = new TextView[1];
+            float[] bestScore = new float[]{Float.MAX_VALUE};
+            collectOpponentNameViews(view, overlayHost, boardView, boardLocation[1], best, bestScore);
+            return best[0];
+        }
+
+        private void collectOpponentNameViews(View view, View overlayHost, View boardView,
+                                              int boardTop, TextView[] best, float[] bestScore) {
+            if (view == null || view == overlayHost || view == boardView || !view.isShown()) return;
+            if (view instanceof TextView) {
+                TextView candidate = (TextView) view;
+                CharSequence value = candidate.getText();
+                String name = value == null ? "" : value.toString().trim();
+                String lower = name.toLowerCase(Locale.US);
+                if (name.length() >= 3 && name.length() <= 22
+                        && name.matches("[A-Za-z0-9][A-Za-z0-9_. -]{1,21}")
+                        && !name.matches("[0-9 .-]+")
+                        && !lower.contains("chess") && !lower.contains("opponent")
+                        && !lower.contains("analysis") && !lower.contains("review")
+                        && !lower.contains("resign") && !lower.contains("draw")) {
+                    int[] location = new int[2];
+                    candidate.getLocationOnScreen(location);
+                    float distance = boardTop - (location[1] + candidate.getHeight());
+                    if (distance >= -dp(18) && distance <= dp(210)) {
+                        float score = Math.abs(distance - dp(18)) + (name.contains(" ") ? dp(60) : 0);
+                        if (score < bestScore[0]) {
+                            bestScore[0] = score;
+                            best[0] = candidate;
+                        }
+                    }
+                }
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int index = 0; index < group.getChildCount(); index++) {
+                    collectOpponentNameViews(group.getChildAt(index), overlayHost, boardView,
+                            boardTop, best, bestScore);
+                }
+            }
         }
 
         private void createBubble(Activity activity) {
@@ -664,6 +820,12 @@ public final class MobileScriptAssistant {
             if (closed) return;
             closed = true;
             handler.removeCallbacks(pollRunnable);
+            if (Build.VERSION.SDK_INT >= 35 && recordingWindowManager != null && screenRecordingCallback != null) {
+                try { recordingWindowManager.removeScreenRecordingCallback(screenRecordingCallback); }
+                catch (Throwable error) { Log.w(TAG, "Unable to unregister screen recording callback", error); }
+            }
+            recordingWindowManager = null;
+            screenRecordingCallback = null;
             for (Map.Entry<String, HttpURLConnection> entry : requests.entrySet()) {
                 try { entry.getValue().disconnect(); } catch (Throwable ignored) {}
             }
@@ -682,6 +844,7 @@ public final class MobileScriptAssistant {
             }
             host = null;
             bubble = null;
+            sentinelBadge = null;
             board = null;
         }
 
@@ -700,6 +863,10 @@ public final class MobileScriptAssistant {
 
         @JavascriptInterface public boolean playUci(String move) {
             return session != null && session.requestMove(move);
+        }
+
+        @JavascriptInterface public void setSentinelRisk(int risk) {
+            if (session != null) session.setSentinelRisk(risk);
         }
 
         @JavascriptInterface public void setMenuOpen(boolean open) {

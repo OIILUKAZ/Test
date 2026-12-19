@@ -996,6 +996,7 @@
         streamerMode: false,
         streamerStyle: "blur",
         streamerHideOverlays: false,
+        sentinelEnabled: false,
         moveGrading: false,
         gradeDepth: 15,
         gradeOrder: "silent",
@@ -1982,7 +1983,7 @@
 
 
     function initGraderEngine() {
-        const needed = settings.moveGrading || (settings.showMultiBest && isMaiaLocalActive());
+        const needed = settings.moveGrading || settings.sentinelEnabled || (settings.showMultiBest && isMaiaLocalActive());
         if (!needed || state.graderEngine || state.graderLoading) return;
         state.graderLoading = true;
         state.graderReady = false;
@@ -2068,7 +2069,7 @@ self.fetch = function(url, opts) {
             state.graderReady = true;
             revokeGraderBlobUrls();
             const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-            if ((settings.moveGrading || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
+            if ((settings.moveGrading || settings.sentinelEnabled || wantMaiaCand) && state.lastSeenFEN && !state.gradeSnapshots[state.lastSeenFEN] && !state.graderQueue.includes(state.lastSeenFEN)) {
                 state.graderQueue.push(state.lastSeenFEN);
             }
             if (settings.showMultiBest && MultiBest.cands.length && MultiBest.fen === state.lastSeenFEN) {
@@ -2191,7 +2192,7 @@ self.fetch = function(url, opts) {
     function pumpGraderQueue() {
         const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
         const wantCandRefine = Boolean(settings.showMultiBest && !settings.silentMode && (settings.moveGrading || wantMaiaCand));
-        if (!settings.moveGrading && !wantMaiaCand) return;
+        if (!settings.moveGrading && !settings.sentinelEnabled && !wantMaiaCand) return;
         if (!state.graderEngine && !state.graderLoading) { initGraderEngine(); return; }
         if (!state.graderReady || state.graderSearching) return;
         if (settings.gradeOrder === "afterEval" && (state.isThinking || state.isLocalSearching)) return;
@@ -2234,7 +2235,7 @@ self.fetch = function(url, opts) {
 
     function enqueueGraderFen(fen, toFront = false) {
         const wantMaiaCand = Boolean(settings.showMultiBest && isMaiaLocalActive());
-        if ((!settings.moveGrading && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
+        if ((!settings.moveGrading && !settings.sentinelEnabled && !wantMaiaCand) || !fen || state.gradeSnapshots[fen]) return;
         if (state.graderActiveFen === fen) {
             if (toFront) state.graderActiveIsCand = false;
             return;
@@ -2543,8 +2544,25 @@ self.fetch = function(url, opts) {
         return { meta, winLoss, isBookMove, pendingBook, pendingExplorer, wasBlunder: winLoss >= 10.0 };
     }
 
+    function updateChessSentinel() {
+        const sentinel = window.ChessSentinel;
+        if (!sentinel) return;
+        try {
+            const opponentMoves = Object.values(state.gradesByMoveKey || {})
+                .filter(item => item && item.who === "Opp" && Number.isFinite(Number(item.rawWinLoss)))
+                .slice(-12);
+            sentinel.update({
+                enabled: Boolean(settings.sentinelEnabled),
+                opponentMoves,
+                thinkTimes: Array.isArray(state.oppThinkHistory) ? state.oppThinkHistory.slice(-12) : []
+            });
+        } catch (error) {
+            try { window.AndroidChessBridge?.setSentinelRisk(-1); } catch (_) {}
+        }
+    }
+
     function computeAndShowGrade(prevFen, currFen, mvInfo) {
-        if (!settings.moveGrading) return;
+        if (!settings.moveGrading && !settings.sentinelEnabled) return;
         const before = state.gradeSnapshots[prevFen];
         const after = state.gradeSnapshots[currFen];
         if (!before || !after || !mvInfo?.uci) return;
@@ -2580,6 +2598,10 @@ self.fetch = function(url, opts) {
 
         const myChar = (state.playingAs === 2) ? "b" : "w";
         const isUserMove = (moverSide === myChar);
+        let legalMovesCount = 0;
+        if (!isUserMove && settings.sentinelEnabled) {
+            try { legalMovesCount = new ChessMini(prevFen).genLegalMoves().length; } catch (_) {}
+        }
         const gradeObj = {
             who: isUserMove ? "You" : "Opp",
             moverSide,
@@ -2588,12 +2610,15 @@ self.fetch = function(url, opts) {
             sq: mvInfo.to,
             meta,
             winLoss: winLoss.toFixed(1),
-            depth: Math.min(before.depth || getTargetGradeDepth(), after.depth || getTargetGradeDepth())
+            depth: Math.min(before.depth || getTargetGradeDepth(), after.depth || getTargetGradeDepth()),
+            thinkMs: isUserMove ? 0 : Math.max(0, Number(state.oppLastThinkMs || 0)),
+            legalMovesCount
         };
         if (!state.gradesByMoveKey) state.gradesByMoveKey = {};
         const moveKey = `${prevFen}|${currFen}|${playedUci}`;
         const isNewGrade = !state.gradesByMoveKey[moveKey];
         state.gradesByMoveKey[moveKey] = gradeObj;
+        if (!isUserMove && settings.sentinelEnabled) updateChessSentinel();
 
         if (after.wasOppBlunder && myTlIdx >= 0 && myTlIdx + 1 < timeline.length) {
             const nextE = timeline[myTlIdx + 1];
@@ -2616,7 +2641,7 @@ self.fetch = function(url, opts) {
                 else state.lastOppGrade = gradeObj;
             }
         }
-        if (!state.isBrowsingHistory || currFen === state.lastSeenFEN) {
+        if (settings.moveGrading && (!state.isBrowsingHistory || currFen === state.lastSeenFEN)) {
             GradeVisual.sync();
         }
         updateUI();
@@ -2672,7 +2697,7 @@ self.fetch = function(url, opts) {
     }
 
     function syncGradingToViewedState(currFen, moveEntry) {
-        if (!settings.moveGrading) {
+        if (!settings.moveGrading && !settings.sentinelEnabled) {
             GradeVisual.clear();
             return;
         }
@@ -2710,7 +2735,7 @@ self.fetch = function(url, opts) {
     }
 
     function onMoveDetectedForGrading(prevFen, currFen, mvInfo) {
-        if (!settings.moveGrading || !mvInfo?.uci) return;
+        if ((!settings.moveGrading && !settings.sentinelEnabled) || !mvInfo?.uci) return;
         const currParts = String(currFen).split(" ");
         const currPly = ((parseInt(currParts[5], 10) || 1) - 1) * 2 + (currParts[1] === "b" ? 1 : 0);
         if (currPly <= 24) {
@@ -3130,7 +3155,7 @@ self.fetch = function(url, opts) {
                 }
             }
             const badgeMode = settings.multiBestBadgeMode || "both";
-            const wantGrader = settings.moveGrading || (settings.showMultiBest && badgeMode !== "rank" && isMaiaLocalActive());
+            const wantGrader = settings.moveGrading || settings.sentinelEnabled || (settings.showMultiBest && badgeMode !== "rank" && isMaiaLocalActive());
 
             if (!wantGrader || settings.silentMode) return;
             if (!state.gradeSnapshots[fen]) enqueueGraderFen(fen, false);
@@ -7468,7 +7493,7 @@ self.onmessage = async (ev) => {
         applyTheme();
         applyLanguage();
         applyStreamerMode();
-        if (settings.moveGrading) { initGraderEngine(); OpeningBook.ensureLoaded(); }
+        if (settings.moveGrading || settings.sentinelEnabled) { initGraderEngine(); if (settings.moveGrading) OpeningBook.ensureLoaded(); }
         toggleAutoQueue();
         updateUI();
     }
@@ -9753,6 +9778,11 @@ function applyMenuPosition() {
                                 <input type="checkbox" id="chkGrade" ${settings.moveGrading ? "checked" : ""}>
                                 <span class="switch-pill"></span>
                             </label>
+                            <label class="switch-row" title="Indicador estatístico local e aproximado; não confirma trapaça. Requer pelo menos seis lances avaliados.">
+                                <span>Chess Sentinel — risco</span>
+                                <input type="checkbox" id="chkSentinel" ${settings.sentinelEnabled ? "checked" : ""}>
+                                <span class="switch-pill"></span>
+                            </label>
                             <div class="row" id="rowGradeDepth" style="display:${settings.moveGrading ? "flex" : "none"};" data-i18n-title="gradeDepth">
                                 <label style="color:var(--bot-t-sec); font-size:11.5px;"><span data-i18n="gradingDepth">Grading Depth</span> <span style="font-size:10.5px;">(10–20)</span></label>
                                 <input type="number" id="inpGradeDepth" min="10" max="20" value="${settings.gradeDepth || 15}">
@@ -10336,6 +10366,7 @@ function applyMenuPosition() {
             chkStreamerOverlays: shadow.getElementById("chkStreamerOverlays"),
             btnStreamerHideUI: shadow.getElementById("btnStreamerHideUI"),
             chkGrade: shadow.getElementById("chkGrade"),
+            chkSentinel: shadow.getElementById("chkSentinel"),
             rowGradeDepth: shadow.getElementById("rowGradeDepth"),
             inpGradeDepth: shadow.getElementById("inpGradeDepth"),
             rowGradeOrder: shadow.getElementById("rowGradeOrder"),
@@ -10415,7 +10446,7 @@ function applyMenuPosition() {
         applyTheme();
         applyLanguage();
         applyStreamerMode();
-        if (settings.moveGrading) { initGraderEngine(); OpeningBook.ensureLoaded(); }
+        if (settings.moveGrading || settings.sentinelEnabled) { initGraderEngine(); if (settings.moveGrading) OpeningBook.ensureLoaded(); }
 
         if (state.localEngine) {
             setEngineStatus("ready", "");
@@ -10847,7 +10878,7 @@ function applyMenuPosition() {
                         if (state.lastCandidates?.length) MultiBest.update(state.lastCandidates, state.lastSentFEN);
                     } else {
                         MultiBest.clear();
-                        if (!settings.moveGrading) destroyGraderEngine();
+                        if (!settings.moveGrading && !settings.sentinelEnabled) destroyGraderEngine();
                     }
                 }
 
@@ -11087,6 +11118,20 @@ function applyMenuPosition() {
                 if (state.ui.rowStreamerOpts) state.ui.rowStreamerOpts.style.display = e.target.checked ? "flex" : "none";
                 applyStreamerMode();
                 refreshOverlayVis();
+                updateUI();
+            };
+        }
+        if (state.ui.chkSentinel) {
+            state.ui.chkSentinel.onchange = (e) => {
+                saveSetting("sentinelEnabled", e.target.checked);
+                if (e.target.checked) {
+                    initGraderEngine();
+                    if (state.lastSeenFEN) enqueueGraderFen(state.lastSeenFEN, true);
+                } else {
+                    window.AndroidChessBridge?.setSentinelRisk(-1);
+                    if (!settings.moveGrading && !(settings.showMultiBest && isMaiaLocalActive())) destroyGraderEngine();
+                }
+                updateChessSentinel();
                 updateUI();
             };
         }
@@ -11401,6 +11446,7 @@ function applyMenuPosition() {
         setChk("chkStreamerOverlays", settings.streamerHideOverlays);
         if (g("rowStreamerOpts")) g("rowStreamerOpts").style.display = settings.streamerMode ? "flex" : "none";
         setChk("chkGrade",     settings.moveGrading);
+        setChk("chkSentinel",  settings.sentinelEnabled);
         setVal("inpGradeDepth", settings.gradeDepth || 15);
         if (g("rowGradeDepth")) g("rowGradeDepth").style.display = settings.moveGrading ? "flex" : "none";
         setVal("selGradeOrder",   settings.gradeOrder || "silent");
@@ -11826,7 +11872,7 @@ function applyMenuPosition() {
                 state.graderStopSent = true;
                 try { state.graderEngine.postMessage("stop"); } catch (_) {}
             }
-            if (settings.moveGrading && initFen) enqueueGraderFen(initFen);
+            if ((settings.moveGrading || settings.sentinelEnabled) && initFen) enqueueGraderFen(initFen);
             state.currentBestMove = null;
             state.currentPV = [];
             state.lastSanitizedBoardFEN = "";
@@ -11926,6 +11972,7 @@ function applyMenuPosition() {
                                 if (!Array.isArray(state.oppThinkHistory)) state.oppThinkHistory = [];
                                 state.oppThinkHistory.push(oppElapsed);
                                 if (state.oppThinkHistory.length > 12) state.oppThinkHistory.shift();
+                                if (settings.sentinelEnabled) updateChessSentinel();
                             }
                             if (!Array.isArray(state.fenHistory)) state.fenHistory = [];
                             if (state.fenHistory[state.fenHistory.length - 1] !== clean) {
@@ -12036,6 +12083,7 @@ function applyMenuPosition() {
                                 if (!Array.isArray(state.oppThinkHistory)) state.oppThinkHistory = [];
                                 state.oppThinkHistory.push(oppElapsed);
                                 if (state.oppThinkHistory.length > 12) state.oppThinkHistory.shift();
+                                if (settings.sentinelEnabled) updateChessSentinel();
                             }
                             if (!Array.isArray(state.fenHistory)) state.fenHistory = [];
                             if (state.fenHistory[state.fenHistory.length - 1] !== clean) {
@@ -12079,8 +12127,8 @@ function applyMenuPosition() {
                     }
                 }
 
-                if (settings.moveGrading) {
-                    OpeningBook.ensureLoaded();
+                if (settings.moveGrading || settings.sentinelEnabled) {
+                    if (settings.moveGrading) OpeningBook.ensureLoaded();
                     if (state.graderReady && !state.graderSearching && state.graderQueue.length) pumpGraderQueue();
                 }
                 DefenseVisual.update(clean);

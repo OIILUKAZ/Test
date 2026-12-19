@@ -36,6 +36,7 @@ val chessAssistantPatch = patch(
 
         copyBundledResource("chess-assistant/index.html", "assets/chess-assistant/index.html")
         copyBundledResource("chess-assistant/ChessAssistant.js", "assets/chess-assistant/ChessAssistant.js")
+        copyBundledResource("chess-assistant/ChessSentinel.js", "assets/chess-assistant/ChessSentinel.js")
         copyBundledResource(
             "chess-assistant/stockfish-19-lite-single.js",
             "assets/chess-assistant/stockfish-19-lite-single.js"
