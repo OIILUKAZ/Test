@@ -72,7 +72,9 @@ jobs:
           grep -q 'localModelId: "maia3_5m"' MorpheChessAssistant/patches/src/main/resources/chess-assistant/ChessAssistant.js
           grep -q "BotGameActivityV2" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
           grep -q "ChessSentinel.js" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
-          grep -q "screenCapturePatch" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ScreenCapturePatch.kt
+          grep -q "Lcom/chess/realchess/ui/game/l;" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ScreenCapturePatch.kt
+          grep -q "Window.addFlags" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ScreenCapturePatch.kt
+          grep -q "clearSecureFlag" MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/ScreenCaptureExtension.java
           grep -q "addScreenRecordingCallback" MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
           ! grep -q "ThemeSettingsActivity" MorpheChessAssistant/patches/src/main/kotlin/app/k00byme/chessassistant/ChessAssistantPatch.kt
           grep -q 'bubble.setText("⚙")' MorpheChessAssistant/extensions/extension/src/main/java/app/k00byme/chessassistant/extension/MobileScriptAssistant.java
